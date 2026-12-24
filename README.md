@@ -1,0 +1,117 @@
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/rhythmsync-logo-for-dark-background.svg">
+    <img src="docs/rhythmsync-logo-for-light-background.svg" alt="RhythmSync" width="380">
+  </picture>
+</h1>
+
+**Music video sync for Clone Hero and YARG.**
+
+Lines up background music videos with the songs in your [Clone Hero](https://clonehero.net) or [YARG](https://yarg.in) library. It measures the delay between the video's own sound and the song, writes it to `song.ini`, checks the result across the whole song, and repairs videos that run at another speed or have scenes added or cut.
+
+Everything happens in one folder, the **Working folder**. You copy songs into it, sync them there, and move them to your game when they are done.
+
+This is an unofficial fan project, not affiliated with Clone Hero, YARG or their developers.
+
+![The song list, with one song open](docs/working.jpg)
+
+## What it does
+
+- **Sync:** finds the delay, sets `video_start_time`, and gives a verdict: Excellent, Good, Fair, Poor or Unverified. If the result is below Good, it tries to repair the video and keeps the repair only if it helped.
+- **Preview:** a short clip or the full song with the video at its delay, so you can judge by eye and ear.
+- **Find videos:** searches YouTube for songs with no video and ranks the results. You choose which one to download.
+- **Anchor editor:** for difficult videos. You mark spots where the video matches the song, and the video is repaired around them.
+- **Finish:** trims the video, removes its sound and clears the leftovers, right in the song's own folder. You choose which of the three to do.
+
+It reads song folders that have a `song.ini` and separate audio files (`.ogg`, `.opus`, `.mp3`, `.wav`). Packed songs such as `.sng` files are not supported.
+
+## Quick start
+
+You need Windows 10 or 11 (64-bit).
+
+1. Download `RhythmSync-Setup.exe` from [Releases](https://github.com/reversedcliche/RhythmSync/releases) and run it. It installs for your account only, without administrator rights.
+   - Windows may show **Windows protected your PC**, because the installer isn't signed. If you downloaded it from this page, choose **More info > Run anyway**.
+2. RhythmSync opens in its own window. Choose your game, video type and Working folder. You can change them later under **Settings**.
+3. If ffmpeg is marked as missing under **Programs**, press **Install ffmpeg**.
+
+![The setup page](docs/setup.png)
+
+Close the window when you are done. Jobs that are still running are finished first. To remove RhythmSync, use **Settings > Apps** in Windows. Your songs, backups and settings are kept.
+
+### Run it from the source instead
+
+1. Install Python 3.12 or newer and ffmpeg, if you don't have them:
+
+   ```powershell
+   winget install Python.Python.3.13
+   ```
+
+   ```powershell
+   winget install Gyan.FFmpeg
+   ```
+
+2. Download this repository (**Code > Download ZIP**) and unzip it to a folder of its own.
+3. Run `setup.bat`. It puts the Python packages and yt-dlp in a `.venv` folder next to the tool.
+4. Run `start_gui.bat`. The page opens at <http://127.0.0.1:8766> and only your own PC can reach it.
+
+## Sync a song
+
+1. Copy the song's folder into the Working folder, then press **Refresh** in **All songs**.
+2. **Sync** measures and checks it. **Find a video** comes first if it has none.
+3. **Preview 25 s** or **Full song** lets you check it yourself.
+4. **Finish** trims the video, removes its sound and cleans up.
+5. Move the song's folder to your game's songs folder, replacing the old one, and rescan songs in the game.
+
+## Clone Hero and YARG
+
+Both games read `video_start_time` from `song.ini`, so a synced song works in either one. They differ in the videos they play. Choose the **video type** for new downloads and repairs on the Overview or under **Settings**:
+
+- **H.264** (the default) has the biggest files. It is the type [Clone Hero's wiki](https://wiki.clonehero.net/books/guides-and-tutorials/page/custom-content) lists for `.mp4` on Windows and Mac. YARG plays it too.
+- **H.265** makes smaller files. It may not play in Clone Hero.
+- **AV1** makes the smallest files. It may not play in Clone Hero.
+
+A video that is already in your songs keeps its type unless it needs a repair. To change it, open the song and choose **More > Convert to...**, or tick several songs in the table and choose **Convert**. A small video, or a download that would hardly shrink, stays H.264 when H.265 or AV1 is chosen.
+
+In Clone Hero, turn on **Song Videos** in the settings. The Clone Hero setting follows its wiki and has not been tested in the game yet.
+
+## Your files
+
+- Songs are changed where they are, inside the Working folder. Put copies there and keep your originals until you are happy with the result. RhythmSync never touches your game's songs folder.
+- Repairs keep the earlier video next to the new one, so **Undo last change** can bring it back.
+- **Finish** with **Clean up** ticked moves those earlier videos and the previews to the Recycle Bin. Without it they stay in the song's folder, and **Cleanup** can clear them later.
+- A video without sound can't be checked or repaired again, so listen before you remove it.
+- Settings are saved in `%LOCALAPPDATA%\RhythmSync`.
+
+## Optional extras
+
+The tool works without any of these. Buttons that need a missing extra are hidden, or say what is missing.
+
+- **Deno:** helps yt-dlp find every YouTube format. Install it under **Settings > Programs**.
+- **Audacity:** opens the song and video sound side by side. Found by itself, or set under Settings.
+- **Vocal and drum separation:** lets the anchor editor suggest anchors and show lyrics. Run **Add vocal and drum separation** from the Start menu, or `setup_separation.bat` (about 5 GB). The installed app needs Python 3.12 or 3.13 for this. An NVIDIA card is best; the processor works but is slow.
+  - **AMD cards:** make your own Python environment with AMD's PyTorch for Windows, install `requirements-separation.txt` in it, and choose its `python.exe` under **Settings > Separation Python**.
+
+![The anchor editor](docs/anchor-editor.jpg)
+
+## What goes online
+
+There is no account and no tracking. The tool contacts:
+
+- **YouTube**, when you search for or download a video.
+- **Apple's public iTunes search**, for album covers.
+- The download sites of ffmpeg, Deno, yt-dlp and the separation models, when you install or update them.
+
+You are responsible for the videos you download. Check YouTube's terms and the copyright rules where you live, and don't share songs or videos you have no rights to. This repository contains no songs, charts or videos.
+
+## Command line
+
+The measuring tool also works by itself:
+
+```powershell
+.venv\Scripts\python.exe yarg_sync.py --help
+```
+
+## More
+
+- [CHANGELOG.md](CHANGELOG.md) lists the changes in each release.
+- Released under the [MIT licence](LICENSE).

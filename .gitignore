@@ -1,0 +1,35 @@
+# environments and caches
+.venv/
+.venv-separation/
+__pycache__/
+*.pyc
+tmp/
+*.log
+
+# personal settings and state
+config.json
+.yarg_gui_state.json
+.yarg_sync.json
+sync_anchors.json
+
+# songs and media never belong in this repository
+song.ini
+*.mid
+*.midi
+*.chart
+*.sng
+*.ogg
+*.opus
+*.mp3
+*.m4a
+*.wav
+*.flac
+*.mp4
+*.mkv
+*.webm
+*.mov
+sync_preview/
+audacity_preview/
+
+# the installer is built here
+dist/

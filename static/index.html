@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/rhythmsync.ico">
+<title>{{APP_NAME}}</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/gui3.css">
+<script>window.APP_NAME="{{APP_NAME}}"</script>
+</head><body class="g3">
+<nav id="nav" aria-label="Views">
+  <div class="brand" onclick="go('home')"><i></i><span>{{APP_NAME}}</span><span class="tag" id="vertag">3.1.1</span></div>
+  <div id="navlinks"></div>
+  <div class="spacer"></div>
+  <div class="nsw">
+    <label class="sw" title="Animations on the song page and in the anchor editor (the same switch as in the editor)"><span>Animations</span><input type="checkbox" id="gaAnim" onchange="anSet(this.checked)"></label>
+    <button class="sw chip" id="bgchip" onclick="toggleBg()"><span class="dot"></span><span id="bgtxt">Background previews</span></button>
+    <button class="sw chip" id="prepchip" onclick="togglePrep()"><span class="dot"></span><span id="preptxt">Editor prep</span></button>
+    <button class="sw chip" id="jobchip" onclick="toggleTray()"><span class="dot"></span><span id="jobtxt">Jobs</span></button>
+  </div>
+  <div id="crumbs" hidden></div>
+</nav>
+<main id="main"></main>
+<div id="runbar" hidden></div>
+<div id="tray"><div id="trayh" onclick="toggleTray()"><b>Jobs</b><span class="muted" id="traysum"></span><span class="spacer"></span><span class="muted">click to close</span></div>
+<div id="trayb"><div id="jlist"></div><div class="jright"><div class="jhead"><b id="jtitle">Select a job</b><span class="spacer"></span><button class="btn sm" id="jstop" onclick="stopJob(S.jsel)" disabled>Stop</button></div><pre id="jlog"></pre></div></div></div>
+<div id="modal" hidden><div class="mbox" id="mbox"></div></div>
+<div id="toasts"></div>
+<script src="/static/app.js"></script><script src="/static/anchor_editor.js"></script><script src="/static/anchor_anim.js"></script><script src="/static/gui3.js"></script><script src="/static/gui_anim.js"></script>
+<script src="/static/gui_anim2.js"></script>
+</body></html>
