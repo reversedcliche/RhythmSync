@@ -9,6 +9,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from con_support import read_marker
+
 # files that are backups / leftovers inside a song folder
 BACKUP_RE = re.compile(r"^(video\.original\d*\.(webm|mov|mkv|avi|m4v|mp4)|video\.(orig|originaltiming|rejected|parked|withcover)\d*\.mp4|song\.ini\.bak|song\.ini\.before-restore)$", re.I)
 TEMP_RE = re.compile(r"^video\.(repaired|retimed|trimmed|regular_try)\d*\.mp4$", re.I)
@@ -40,12 +42,28 @@ def unique_dir(parent, name):
 
 # ------------------------------------------------------------------ Recycle Bin
 
+def _unhide(paths):
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.GetFileAttributesW.restype = ctypes.c_uint32
+        for p in paths:
+            a = k.GetFileAttributesW(str(p))
+            if a != 0xFFFFFFFF and a & 0x02:
+                k.SetFileAttributesW(str(p), a & ~0x02)
+    except Exception:
+        pass
+
+
 def recycle(paths):
     """Send files/folders to the Windows Recycle Bin (never a permanent delete).
     Returns (recycled list, errors list)."""
     paths = [str(p) for p in paths if Path(p).exists()]
     if not paths:
         return [], []
+    _unhide(paths)        # the Recycle Bin call fails on a hidden folder (CON work folders are hidden)
     fd, lst = tempfile.mkstemp(suffix=".json", prefix="gui2_recycle_")
     os.close(fd)
     Path(lst).write_text(json.dumps(paths), encoding="utf-8")
@@ -94,6 +112,11 @@ def cleanup_items(working, state, done):
         if not is_song(f):
             continue
         s = (state.get("songs") or {}).get(f.name, {})
+        con = read_marker(f)
+        if con and not (working / con["con_name"]).is_file():
+            add("Work folders of CONs you moved away", f, f.name, f.name in done,
+                "" if f.name in done else "this song was not finished")
+            continue
         if f.name in done:
             for c in leftovers(f):
                 add("Leftovers of finished songs", c, f.name, c.name in PREVIEW_DIRS or bool(TEMP_RE.match(c.name)))

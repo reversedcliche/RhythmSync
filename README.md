@@ -23,7 +23,7 @@ This is an unofficial fan project, not affiliated with Clone Hero, YARG or their
 - **Anchor editor:** for difficult videos. You mark spots where the video matches the song, and the video is repaired around them.
 - **Finish:** trims the video, removes its sound and clears the leftovers, right in the song's own folder. You choose which of the three to do.
 
-It reads song folders that have a `song.ini` and separate audio files (`.ogg`, `.opus`, `.mp3`, `.wav`). Packed songs such as `.sng` files are not supported.
+It reads song folders that have a `song.ini` and separate audio files (`.ogg`, `.opus`, `.mp3`, `.wav`). It also reads [Rock Band CONs](#rock-band-cons-yarg-only). Other packed songs, such as `.sng` files, are not supported.
 
 ## Quick start
 
@@ -74,9 +74,23 @@ A video that is already in your songs keeps its type unless it needs a repair. T
 
 In Clone Hero, turn on **Song Videos** in the settings. The Clone Hero setting follows its wiki and has not been tested in the game yet.
 
+## Rock Band CONs (YARG only)
+
+YARG plays a CON as it is, but it can't read a video delay for one. RhythmSync builds the delay into the video instead.
+
+1. Copy the CON into the Working folder and press **Refresh**. Each song in it appears in the list with a **CON** mark.
+2. Find a video, sync it and check it, like any other song.
+3. **Finish** makes a video beside the CON, with the delay built in and no sound. A CON with one song gets `<CON file name>.mp4`. In a pack, each song's video is named after its short name.
+4. Move the CON and its videos together to your YARG songs folder and rescan. **Cleanup** can then remove the work folders RhythmSync made for its songs (they are hidden in Explorer).
+
+- The CON itself is only read, never changed.
+- CONs with encrypted audio can't be used. They are listed with the reason and left alone.
+- YARG looks for a video by the song's short name first. If two CONs contain the same song, keep them in different folders.
+- The video names follow YARG v0.15.0. Clone Hero doesn't read CONs.
+
 ## Your files
 
-- Songs are changed where they are, inside the Working folder. Put copies there and keep your originals until you are happy with the result. RhythmSync never touches your game's songs folder.
+- Songs are changed where they are, inside the Working folder. Put copies there and keep your originals until you are happy with the result. For a CON, only the video beside it is new. RhythmSync never touches your game's songs folder.
 - Repairs keep the earlier video next to the new one, so **Undo last change** can bring it back.
 - **Finish** with **Clean up** ticked moves those earlier videos and the previews to the Recycle Bin. Without it they stay in the song's folder, and **Cleanup** can clear them later.
 - A video without sound can't be checked or repaired again, so listen before you remove it.

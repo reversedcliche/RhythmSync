@@ -38,10 +38,12 @@ sys.path.insert(0, str(HERE))
 import gui2_moves as mv   # noqa: E402
 import gui2_rules as rules   # noqa: E402
 import gui2_audio as au   # noqa: E402
+import con_support as cs   # noqa: E402  (Rock Band CONs)
 import gui2_setup   # noqa: E402
 import yarg_config as cfg   # noqa: E402
 
 TOOL = HERE / "yarg_sync.py"
+CON_PY = HERE / "con_support.py"
 WRAP = Path(os.environ.get("YARG_GUI_PREVIEW_WRAP") or (HERE / "gui2_toolwrap.py"))    # 2.4.2 (env: tests only): previews run through this (stereo AAC, own tmp file)
 ME = str(Path(__file__).resolve())
 STATIC = HERE / "static"
@@ -58,7 +60,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.1.1"
+GUI_VERSION = "3.2.0"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -211,10 +213,25 @@ def _clock(s):
 FINISH_TMP = ".finishing"        # inside the Working folder, only while Finish runs
 
 
+def con_video_there(folder, d):
+    """The video Finish made for this CON song is still beside the CON, as it was made."""
+    v = (d or {}).get("con_video") or {}
+    try:
+        s = (folder.parent / v["name"]).stat()
+        return [s.st_size, int(s.st_mtime)] == v["sig"]
+    except (KeyError, OSError):
+        return False
+
+
 def done_state(folder, st, stripped, sig):
     """When Finish was done on this very video and delay. A video without sound counts as finished too: it can't be
-    checked or repaired again."""
+    checked or repaired again. A song from a CON is finished while its video is beside the CON, and after both were
+    moved away together."""
     d = st.get("done")
+    m = cs.read_marker(folder)
+    if m:
+        ok = d and d.get("sig") == sig and (con_video_there(folder, d) or not (folder.parent / m["con_name"]).is_file())
+        return {"at": d.get("at")} if ok else None
     if d and d.get("sig") == sig:
         return {"at": d.get("at")}
     return {"at": None} if stripped and sig["video"] and sig["ini"] not in (None, "") else None
@@ -222,7 +239,7 @@ def done_state(folder, st, stripped, sig):
 
 def list_songs(working):
     try:
-        return sorted(p.name for p in working.iterdir() if mv.is_song(p))
+        return sorted(p.name for p in working.iterdir() if mv.is_song(p) and not p.name.startswith(cs.READING))
     except OSError:
         return []
 
@@ -395,6 +412,7 @@ def song_info(app, name, full=False):
         "fp_strip": app.current_fp_strip(name) if has_video else None,
         "leftovers": [n for n in st.get("undo_leftovers", []) if (folder / n).exists()],
         "cover": any((folder / c).is_file() for c in ("album.png", "album.jpg", "album.jpeg")),   # 3.0.0: list covers
+        "con": app.con_of(name, folder, st),          # None for a normal song folder
     }
     if chk:
         info["check"] = {k: chk.get(k) for k in ("verdict", "windows", "miss_ms", "drift_ms", "shape", "at",
@@ -1135,6 +1153,8 @@ class App:
                                             "started": job.started, "ended": job.ended,
                                             "log_tail": "".join(job.lines[-40:])[-4000:]})
             self.state.data["jobs"] = self.state.data["jobs"][-200:]
+        if job.kind == "conimport":
+            self.con_import_done(job)
         if job.kind == "check" and job.status == "done" and job.result:
             self.store_check(name, job.result)
             v = job.result.get("verify") or {}
@@ -2004,13 +2024,17 @@ class App:
                    "left_n": len(left), "left_bytes": sum(mv.size_of(x) for x in left)}
             out.append(row)
             m = i.get("measured_ms")
-            if i.get("alt_video"):
+            if i.get("con"):
+                self._finish_con_row(row, i["con"])
+            if not row["ok"]:
+                pass
+            elif i.get("alt_video"):
                 row["ok"] = False
                 row["notes"].append(f"the video is {i['alt_video']}: use Convert to video.mp4 on the song page first")
             elif not i["has_video"]:
                 row["ok"] = False
                 row["notes"].append("no video, so there is nothing to finish")
-            elif i["audio_stripped"]:
+            elif i["audio_stripped"] and not (i.get("con") and i["delay_ms"] is not None):
                 row["notes"].append("the video has no sound any more, so only the leftovers can be cleaned up")
             elif i.get("no_delay") and i.get("ear") and m is not None:
                 # the preview the ear check used was built with the measured delay
@@ -2022,15 +2046,15 @@ class App:
                 row["can_force_ms"] = m
                 row["notes"].append("no delay in song.ini yet: Sync it first"
                                     + (", use the measured delay" if m is not None else "") + ", or pick another video")
-            if row["ok"] and row["sound"] and i.get("verdict") not in ("Excellent", "Good") and not i.get("ear"):
+            if row["ok"] and (row["sound"] or row.get("con")) and i.get("verdict") not in ("Excellent", "Good") and not i.get("ear"):
                 row["confirm"] = True
                 row["notes"].append(f"{i.get('verdict') or 'Not checked'} and not ear-ticked: needs your extra OK")
         return out
 
     def queue_finish(self, names, trim, strip, clean, confirmed_extra=False):
-        if not (trim or strip or clean):
-            raise ValueError("choose at least one thing to do")
         rows = [r for r in self.finish_plan(names) if r["ok"]]
+        if rows and not (trim or strip or clean) and not all(r.get("con") for r in rows):
+            raise ValueError("choose at least one thing to do")
         if not rows:
             raise ValueError("none of these songs can be finished yet")
         if any(r["confirm"] for r in rows) and not confirmed_extra:
@@ -2065,6 +2089,7 @@ class App:
                     if not row["ok"]:
                         raise RuntimeError("; ".join(row["notes"]))
                     res["did"] = self._finish_one(job, name, row, root)
+                    res["con"] = row.get("con")
                     res["ok"] = True
                     p["status"], p["result"] = "done", ", ".join(res["did"]) or "nothing needed changing"
                     p["secs"] = round(time.time() - p["started"], 1)
@@ -2097,7 +2122,8 @@ class App:
         f = self.working / name
         did = []
         log = lambda x: job.lines.append(x + "\n")    # noqa: E731
-        work = row["sound"] and (job.meta["trim"] or job.meta["strip"] or row.get("write_delay_ms") is not None)
+        made = self._finish_con(job, f, row, root, did, log) if row.get("con") else None
+        work = not made and row["sound"] and (job.meta["trim"] or job.meta["strip"] or row.get("write_delay_ms") is not None)
         if work:
             root.mkdir(exist_ok=True)
             stage = mv.unique_dir(root, name)
@@ -2143,10 +2169,12 @@ class App:
                 for x in err:
                     log(f"Could not move: {x}")
                 did.append(f"{len(ok)} leftover(s) to the Recycle Bin ({size / 1024 ** 2:.0f} MB)"
-                           + (f", {len(err)} could not be moved" if err else ""))
+                           + (f", {len(err)} could not be moved and stay in the song's folder" if err else ""))
                 self.state.song(name).pop("undo_leftovers", None)
         st = self.state.song(name)
         st["done"] = {"at": int(time.time()), "sig": video_sig(f)}
+        if made:
+            st["done"]["con_video"] = made
         return did
 
     def _carry_check(self, name, old, new):
@@ -2165,6 +2193,198 @@ class App:
                 for r in (c.get("dense") or {}).get("rows") or []:
                     if r[1] is not None:
                         r[1] = round(r[1] + b - a, 1)
+
+    # ---- Rock Band CONs (con_support.py): only ever read; Finish builds the delay into a video beside the CON
+    def con_scan(self):
+        """CONs dropped into the Working folder: read each new or replaced one once (a job). Cheap: a CON is
+        recognised by its first 4 bytes, and a file already looked at is skipped while its size/time stay."""
+        cons = self.state.data.setdefault("cons", {})
+        seen = getattr(self, "_con_seen", None)
+        if seen is None:
+            seen = self._con_seen = {}
+        queued = []
+        try:
+            files = [p for p in self.working.iterdir() if p.is_file() and not p.name.startswith(".")]
+        except OSError:
+            return queued
+        names = {p.name for p in files}
+        for n in set(seen) - names:
+            seen.pop(n)                                  # moved away: read again if it comes back
+        for n in [n for n, r in cons.items() if n not in names
+                  and not any(s.get("folder") and (self.working / s["folder"]).is_dir() for s in r.get("songs") or [])]:
+            cons.pop(n)                                  # the CON and its work folders are gone
+        if not any(j.kind == "conimport" and j.status == "running" for j in list(self.jobs.items)):
+            for p in self.working.glob(cs.READING + "*"):
+                shutil.rmtree(p, ignore_errors=True)     # our own half-read copy, left by Stop
+        for p in files:
+            if p.suffix.lower() in (".json", ".tmp", ".txt", ".ini", ".mp4", ".mov", ".webm", ".mkv", ".ogg",
+                                    ".mp3", ".wav", ".opus", ".png", ".jpg", ".jpeg", ".zip", ".7z", ".rar"):
+                continue
+            try:
+                sig = cs.con_signature(p)
+            except OSError:
+                continue
+            rec = cons.get(p.name) or {}
+            gone = [s for s in rec.get("songs") or [] if not s.get("error") and not (self.working / s["folder"]).is_dir()]
+            if seen.get(p.name) == sig and not gone:
+                continue
+            try:
+                with open(p, "rb") as fh:
+                    fh.read(1)
+            except OSError:                              # still being copied: looked at again on the next Refresh
+                continue
+            seen[p.name] = sig
+            if not cs.is_con(p):
+                continue
+            if rec.get("sig") == sig and (rec.get("songs") or rec.get("error")) and not gone:
+                continue
+            if any(j.kind == "conimport" and j.meta.get("con") == str(p) and j.status in ("queued", "running")
+                   for j in list(self.jobs.items)):
+                continue
+            j = Job("conimport", "", f"Read the Rock Band CON {p.name}",
+                    [str(CON_PY), "extract", str(p), "--working", str(self.working)],
+                    {"act": "conimport", "tkind": "conimport", "con": str(p), "con_name": p.name, "sig": sig,
+                     "low_priority": True, "est": 20})
+            j.plan = [{"title": f"Read {p.name}", "tkind": "conimport", "status": "pending", "est": 20}]
+            self.jobs.add(j)
+            queued.append(j.id)
+        return queued
+
+    def con_import_done(self, job):
+        """After a conimport job: what each song of the CON became (a work folder, or why not)."""
+        res = []
+        for ln in "".join(job.lines).splitlines():
+            if ln.startswith("CONRESULT "):
+                try:
+                    res.append(json.loads(ln[10:]))
+                except ValueError:
+                    pass
+        name = job.meta["con_name"]
+        rec = {"sig": job.meta["sig"], "at": int(time.time()), "songs": [], "error": None}
+        for r in res:
+            if r.get("short") is None:          # the whole CON could not be read
+                rec["error"], rec["why"] = r.get("error"), r.get("why")
+                continue
+            rec["songs"].append({k: r.get(k) for k in ("short", "folder", "title", "artist", "error", "why")})
+            if not r.get("error") and r.get("folder") and (self.working / r["folder"]).is_dir():
+                st = self.state.song(r["folder"])
+                st.setdefault("origin", {"how": f"read from the Rock Band CON {name}"})
+                self.hist(r["folder"], f"Read from the CON {name}", "done", r.get("short") or "")
+        if job.status == "stopped":
+            rec["error"], rec["why"] = "stopped", "you stopped it before it was read"
+        elif not res:
+            rec["error"], rec["why"] = "damaged", "the CON could not be read (see the job's log)"
+        with self.state.lock:
+            self.state.data.setdefault("cons", {})[name] = rec
+        ok = [s for s in rec["songs"] if not s.get("error")]
+        bad = [s for s in rec["songs"] if s.get("error")]
+        job.meta["summary"] = (f"{len(ok)} song(s) ready to work on" if ok else "nothing could be read") + \
+            (f"; {len(bad)} not: {bad[0]['why']}" if bad else "") + (f" ({rec['why']})" if rec.get("error") else "")
+        self.state.save()
+
+    def con_problems(self):
+        """CONs in the Working folder that could not be used, with the reason (shown above the song list)."""
+        out = []
+        for n, rec in (self.state.data.get("cons") or {}).items():
+            if not (self.working / n).is_file():
+                continue
+            if rec.get("error"):
+                out.append({"file": n, "why": rec.get("why") or rec["error"], "kind": rec["error"]})
+            for s in rec.get("songs") or []:
+                if s.get("error"):
+                    out.append({"file": n, "song": f"{s.get('artist')} - {s.get('title')}".strip(" -"),
+                                "why": s.get("why") or s["error"], "kind": s["error"]})
+        return out
+
+    def con_reread(self, file):
+        if file not in (self.state.data.get("cons") or {}):
+            raise ValueError("this CON is not in the list any more")
+        self.state.data["cons"].pop(file)
+        self._con_seen.pop(file, None)
+        return self.con_scan()
+
+    def con_of(self, name, folder=None, st=None):
+        """The CON facts of a work folder (None for a normal song folder)."""
+        folder = folder or (self.working / name)
+        m = cs.read_marker(folder)
+        if not m:
+            return None
+        st = st if st is not None else self.state.song(name)
+        rec = (self.state.data.get("cons") or {}).get(m["con_name"]) or {}
+        multi = len(rec.get("songs") or []) > 1
+        d = st.get("done")
+        there = con_video_there(folder, d)
+        return {"file": m["con_name"], "short": m["short"], "multi": multi,
+                "present": (self.working / m["con_name"]).is_file(),
+                "video_name": cs.video_name_for(m["con_name"], m["short"], multi),
+                "made": there, "current": there and d.get("sig") == video_sig(folder),
+                "plan": d["con_video"].get("plan") if there else None}
+
+    def _finish_con_row(self, row, con):
+        """What Finish does with a song from a CON, and what stands in the way."""
+        row["con"] = {"file": con["file"], "video": con["video_name"]}
+        src = self.working / con["file"]
+        if not con["present"]:
+            row["ok"] = False
+            row["notes"].append(f"the CON {con['file']} is no longer in the Working folder: put it back to finish this song")
+            return
+        cons = self.state.data.get("cons") or {}
+        if (cons.get(con["file"]) or {}).get("sig") != cs.con_signature(src):
+            row["ok"] = False
+            row["notes"].append(f"the CON {con['file']} changed since it was read: press Refresh in All songs first")
+            return
+        first = [p.name for p in cs.videos_that_win(self.working, con["file"], con["short"], con["video_name"])]
+        if first:
+            row["ok"] = False
+            row["notes"].append(f"{first[0]} is beside the CON and YARG would play it instead: move it to another folder first")
+            return
+        row["notes"].append(f"makes {con['video_name']} beside the CON, with the delay built in and no sound")
+        if con["multi"]:                    # YARG looks for the short name first, for every CON in a folder
+            other = [n for n, r in cons.items() if n != con["file"] and (self.working / n).is_file()
+                     and any(s.get("short") == con["short"] for s in r.get("songs") or [])]
+            if other:
+                row["notes"].append(f"{other[0]} has the same song: keep the two CONs in different folders in your game, or "
+                                    "YARG plays this video for both")
+
+    def _finish_con(self, job, f, row, root, did, log):
+        """Makes the video for a CON song and puts it beside the CON. The CON, the synced video and song.ini stay."""
+        name, out = f.name, self.working / row["con"]["video"]
+        if row.get("write_delay_ms") is not None:
+            run_sub(job, [str(TOOL), "--folder", str(f), "apply", "--force"] + au.song_args(f))
+            got = _float(_ini_get(f, "video_start_time"))
+            if got is None or abs(got - float(row["write_delay_ms"])) > 5:
+                raise RuntimeError("the measured delay could not be written")
+            did.append("delay written")
+        old = self.state.song(name).get("done")
+        ours = con_video_there(f, old)
+        sig = video_sig(f)
+        if ours and old.get("sig") == sig:
+            log(f"{out.name} is already up to date")
+            return old["con_video"]
+        root.mkdir(exist_ok=True)
+        stage = mv.unique_dir(root, name)
+        stage.mkdir()
+        try:
+            rc, plan = run_sub(job, [str(CON_PY), "bake", "--video", str(f / "video.mp4"), "--out", str(stage / "v.mp4"),
+                                     "--delay", str(sig["ini"]), "--song-length", str(cs.song_length_s(f)),
+                                     "--self-check", str(f)])
+            if job.meta.get("stopped"):
+                raise RuntimeError("stopped")
+            if rc or not plan or plan.get("failed") or not (stage / "v.mp4").is_file():
+                raise RuntimeError("the video for the CON could not be made, or did not line up (see the log)")
+            if video_sig(f) != sig:
+                raise RuntimeError("the video or delay changed while it was being made")
+            if out.exists() and not ours:
+                ok, err = mv.recycle([out])
+                if out.exists():
+                    raise RuntimeError(f"the old {out.name} could not be moved to the Recycle Bin")
+                did.append(f"the old {out.name} to the Recycle Bin")
+            os.replace(stage / "v.mp4", out)
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)        # our own temporary copy
+        s = out.stat()
+        did.append(f"{out.name} made beside the CON")
+        return {"name": out.name, "sig": [s.st_size, int(s.st_mtime)], "plan": plan}
 
     # ---- cleanup
     def cleanup_list(self):
@@ -2808,7 +3028,7 @@ def chart_beats(folder):
         if data[:4] != b"MThd":
             return []
         ntr, tpb = int.from_bytes(data[10:12], "big"), int.from_bytes(data[12:14], "big")
-        if tpb & 0x8000:
+        if not tpb or tpb & 0x8000:
             return []
         pos, tempos, sigs, last = 14, [], [], 0
 
@@ -4075,9 +4295,14 @@ class Handler(BaseHTTPRequestHandler):
                                             "safe_bytes": sum(i["size"] for i in items if i["safe"])},
                                 "summaries": app.state.data["summaries"][-3:]})
             elif u.path == "/api/songs":
+                try:
+                    app.con_scan()                       # new Rock Band CONs in the Working folder
+                except Exception as e:
+                    print(f"could not look for CONs: {e}")
                 rows = [song_info(app, n) for n in list_songs(app.working)]
                 self.send_json({"working": str(app.working), "songs": rows,
-                                "summary": (app.state.data["summaries"] or [None])[-1]})
+                                "summary": (app.state.data["summaries"] or [None])[-1],
+                                "con_problems": app.con_problems()})
             elif u.path == "/api/song":
                 self.send_json(song_info(app, app.folder(q.get("name", "")).name, full=True))
             elif u.path == "/api/peaks":                 # 2.23.0: light waveforms for the song panel's animations
@@ -4354,6 +4579,8 @@ class Handler(BaseHTTPRequestHandler):
                                            if (app.working / n / "video.mp4").is_file() and not app.is_done(n)
                                            and not app.state.song(n).get("novideo_locked")]
                 self.send_json({"rows": app.finish_plan(names)})
+            elif u.path == "/api/con-reread":
+                self.send_json({"queued": app.con_reread(str(b.get("file") or ""))})
             elif u.path == "/api/finish":
                 self.send_json({"queued": [app.queue_finish(list(b.get("names") or []), b.get("trim"), b.get("strip"),
                                                             b.get("clean"), bool(b.get("confirmed_extra"))).id]})

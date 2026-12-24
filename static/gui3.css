@@ -131,3 +131,12 @@ body.g3 .btn{border-color:var(--line2)}
 .howto{margin:10px 0 14px;padding-left:20px;line-height:1.55}.howto li{margin:4px 0}
 .fopts{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin:14px 0 6px}
 .fopts label{display:flex;gap:10px;align-items:flex-start;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
+
+/* Rock Band CONs */
+.conm{display:inline-block;margin-right:6px;font-size:10.5px;font-weight:700;letter-spacing:.04em;color:#f2b84b;border:1px solid #6b5426;border-radius:4px;padding:0 4px;vertical-align:1px}
+.conbox{margin-top:10px;padding:9px 11px;border:1px solid var(--line2);border-radius:8px;font-size:13.5px;line-height:1.45}
+.conbox .ch{display:flex;align-items:center;gap:4px;min-width:0;margin-bottom:4px}.conbox .ch .mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conbox.warn{border-color:#8a6a2a;background:#2a2213}.conbox.bad{border-color:#7a3434;background:#2a1616}
+.conbox .row-btns{margin-top:8px}
+.conprob{margin:0 0 8px;padding:8px 10px;border:1px solid #7a3434;background:#2a1616;border-radius:8px;font-size:12.5px;line-height:1.5}
+.conprob .mono{word-break:break-all}
