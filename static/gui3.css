@@ -72,6 +72,7 @@ details.more{position:relative}details.more>summary{list-style:none}details.more
 details.more .mbody{position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:min(520px,80vw);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;padding:12px;border-radius:10px;background:var(--sel);border:1px solid #434b5b;box-shadow:0 12px 30px rgba(0,0,0,.45)}
 .mh{padding:4px 10px;font-size:12.5px;color:var(--muted)}
 .mi{display:block;width:100%;min-height:32px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--fg);font-size:13.5px;text-align:left;cursor:pointer}
+.mn{display:block;padding:0 10px 6px;font-size:12px;line-height:1.35;color:var(--muted)}.mi .mn{padding:0 0 4px}
 .mi:hover{background:#343a47}.mi[data-off]{opacity:.4;pointer-events:none}.mi.busy{color:var(--accent)}
 /* table view */
 .tpage{min-width:0}.tablewrap{overflow:auto}

@@ -60,7 +60,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.2.0"
+GUI_VERSION = "3.3.0"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -494,33 +494,33 @@ def classify(info):
     decision 2026-11-26); Fair and worse wait for the ear; a 'needs work'
     note from the ear sends a song back to needs."""
     if info.get("locked"):
-        return "locked", "No video (decided)"
+        return "locked", "No video wanted"
     if info.get("done"):
         return "done", "Finished"
     if not info["has_video"] and info.get("alt_video"):
         return "needs", f"Convert {info['alt_video']} to video.mp4"
     if not info["has_video"]:
-        return "novideo", "Find video"
+        return "novideo", "Find a video"
     if info.get("ear_note"):
-        return "needs", "Needs work (your note)"
+        return "needs", "You marked it: " + str(info["ear_note"].get("reason") or "sounds off")
     chk = info.get("check")
     v = (chk or {}).get("verdict")
     stuck = info.get("stuck")
     if info.get("blocked"):
-        return "ear", ("Stuck: " + stuck["reason"]) if stuck else "Check by hand"
+        return "ear", stuck["reason"] if stuck else "Listen"
     if info["audio_stripped"]:
-        return "ear", "Stripped: re-download to check"
+        return "ear", "Has no sound, so it can't be checked"
     if not chk or info.get("stale") or info.get("delay_ms") is None:
         return "needs", "Sync"
     if v in ("Poor", "Fair"):
         if info.get("synced") or info.get("ear"):
             if info.get("ear"):
-                return "ready", ""
-            return "ear", ("Stuck: " + stuck["reason"]) if stuck else "Listen"
+                return "ready", "Finish"
+            return "ear", stuck["reason"] if stuck else "Listen"
         return "needs", "Sync"
     if v in ("Excellent", "Good"):
         if info.get("synced") or info.get("ear"):
-            return "ready", ""
+            return "ready", "Finish"
         return "needs", "Sync"
     return "ear", "Listen"
 
@@ -1005,7 +1005,7 @@ class App:
 
     def mix(self):
         """The Vocals | Full mix switch: which audio every preview uses."""
-        return "full" if self.state.data["settings"].get("mix") == "full" else "vocals"
+        return "vocals" if self.state.data["settings"].get("mix") == "vocals" else "full"
 
     def view(self):
         """The Current | Before/After switch: 'current' (default) = song audio over the
@@ -1085,7 +1085,7 @@ class App:
         f = self.folder(name)
         if not (f / "video.mp4").is_file():
             return None
-        return self._job("check", name, "Verify", [ME, "--helper", "check", str(f)], "verify", "verify",
+        return self._job("check", name, "Check", [ME, "--helper", "check", str(f)], "verify", "verify",
                          {"batch": batch})
 
     def queue_sync(self, name, batch=None):
@@ -1363,7 +1363,7 @@ class App:
                 return self._bgprep_set("waiting: the graphics card is busy (a game?)")
         f = self.working / name
         meta = {"low_priority": True, "batch": "bgprep", "bgprep": step}
-        lab = "Background prep: " + PREP_LABELS[step].lower()
+        lab = "Preparing a hard song: " + PREP_LABELS[step].lower()
         if step == "audio":
             self._job("anchorprep", name, lab, [ME, "--helper", "anchorprep", str(f)], "anchor-prep", "anchorprep", meta)
         elif step == "separate":
@@ -1439,7 +1439,7 @@ class App:
                            note[:240] or "see the Sync log"))
             b = chk.get("beat") or {}
             if b.get("beat_ambiguous"):
-                rs.append(("beat", (b.get("summary") or "misses sit exactly on a neighbouring beat")
+                rs.append(("beat", (b.get("summary") or "some parts match a neighbouring beat")
                            + " (the check may have locked onto the wrong beat)"))
             w = str(chk.get("windows") or "")
             m = re.match(r"(\d+)\s*/\s*(\d+)", w)
@@ -1543,12 +1543,12 @@ class App:
         plan = []
         if _ini_get(f, "video_start_time") in (None, ""):
             plan.append({"key": "apply", "title": "Measure and apply", "tkind": "apply", "est": e("apply")})
-        plan.append({"key": "verify", "title": "Verify", "tkind": "verify", "est": e("verify")})
-        plan.append({"key": "fix1", "title": "Fix or Repair (if below Good)", "tkind": "repair", "est": e("repair")})
-        plan.append({"key": "verify2", "title": "Verify again", "tkind": "verify", "est": e("verify")})
-        plan.append({"key": "chords", "title": "Repair (chords) (if still below Good)", "tkind": "chords",
+        plan.append({"key": "verify", "title": "Check", "tkind": "verify", "est": e("verify")})
+        plan.append({"key": "fix1", "title": "Repair or Fix speed (if below Good)", "tkind": "repair", "est": e("repair")})
+        plan.append({"key": "verify2", "title": "Check again", "tkind": "verify", "est": e("verify")})
+        plan.append({"key": "chords", "title": "Repair by chords (if still below Good)", "tkind": "chords",
                      "est": e("chords")})
-        plan.append({"key": "verify3", "title": "Verify again", "tkind": "verify", "est": e("verify")})
+        plan.append({"key": "verify3", "title": "Check again", "tkind": "verify", "est": e("verify")})
         for p in plan:
             p["status"] = "pending"
             p["cond"] = p["key"] in ("fix1", "verify2", "chords", "verify3")   # only if still below Good
@@ -1625,7 +1625,7 @@ class App:
                                        fp=self.current_fp(name))
                 r["sig"] = video_sig(f)
                 st["stuck"] = r
-                note2 = f"Stuck: {r['reason']} ({r['detail']})" if r.get("detail") else f"Stuck: {r['reason']}"
+                note2 = f"Needs your ear: {r['reason']}"
                 log(note2)
                 if r.get("unclear"):
                     b = self.batches.get(job.meta.get("batch"))
@@ -1668,13 +1668,13 @@ class App:
                         [("fix", [], "Fix (speed)")]
                 elif "low confidence" in out:
                     cause, tries = "low confidence (the video's audio matches the song only weakly)", \
-                        [("repair", [], "Repair"), ("repair", ["--chords"], "Repair (chords)")]
+                        [("repair", [], "Repair"), ("repair", ["--chords"], "Repair by chords")]
                 elif "measurements agreed" in out:
                     cause, tries = "the quick measurements disagree (repetitive audio, a live or other version)", \
-                        [("repair", [], "Repair"), ("repair", ["--chords"], "Repair (chords)")]
+                        [("repair", [], "Repair"), ("repair", ["--chords"], "Repair by chords")]
                 else:
                     cause, tries = "the tool refused (see the log)", \
-                        [("repair", [], "Repair"), ("repair", ["--chords"], "Repair (chords)")]
+                        [("repair", [], "Repair"), ("repair", ["--chords"], "Repair by chords")]
                 log(f"Apply refused: {cause}. Trying {' then '.join(t[2] for t in tries)} instead.")
                 via = None
                 for cmd, args, title in tries:
@@ -1706,7 +1706,7 @@ class App:
             return finish("stopped", "Stopped by you.")
         if not best:
             end("verify", "failed")
-            return finish("blocked", "Verify failed (see the log).")
+            return finish("blocked", "The check failed (see the log).")
         start = vtxt(best)
         end("verify", "done", start)
         steps.append({"step": "verify", "result": start, "secs": round(time.time() - t0)})
@@ -1726,7 +1726,7 @@ class App:
             plan["fix1"]["est"] = self.estimate("fix", name)
         else:
             attempts[0] = ("fix1", "verify2", "repair", [], attempts[0][4])
-        attempts.append(("chords", "verify3", "repair", ["--chords"], "Repair (chords)"))
+        attempts.append(("chords", "verify3", "repair", ["--chords"], "Repair by chords"))
         hist_ = [start]
         for key, vkey, cmd, args, title in attempts:
             if score(best)[0] >= 3:
@@ -1749,7 +1749,7 @@ class App:
                 hist_.append(f"{short}: no change")
                 continue
             end(key, "done", "changed")
-            begin(vkey, f"Verify after {short.lower()}")
+            begin(vkey, f"Check after {short.lower()}")
             res = check()
             if stopped():
                 end(vkey, "stopped")
@@ -1844,7 +1844,7 @@ class App:
                         parked = f"video.rejected{i or ''}.mp4"
                         v.rename(f / parked)
                     st["novideo_locked"] = {"at": int(time.time()), "parked": parked}
-                    self.hist(n, "No video (decided)", "done",
+                    self.hist(n, "No video wanted", "done",
                               f"video.mp4 -> {parked} (Unlock puts it back)" if parked else "locked")
                 else:
                     lk = st.pop("novideo_locked", None)
@@ -1992,7 +1992,7 @@ class App:
                 break
             i += 1
         v.rename(dst)
-        self.hist(name, "Move to No-video", "done", f"video.mp4 -> {dst.name}")
+        self.hist(name, "Set the video aside", "done", f"video.mp4 -> {dst.name}")
         self.state.save()
         return dst.name
 
@@ -2048,7 +2048,7 @@ class App:
                                     + (", use the measured delay" if m is not None else "") + ", or pick another video")
             if row["ok"] and (row["sound"] or row.get("con")) and i.get("verdict") not in ("Excellent", "Good") and not i.get("ear"):
                 row["confirm"] = True
-                row["notes"].append(f"{i.get('verdict') or 'Not checked'} and not ear-ticked: needs your extra OK")
+                row["notes"].append(f"{i.get('verdict') or 'Not checked'} and you haven't said it sounds right yet: listen first, or confirm it when you finish")
         return out
 
     def queue_finish(self, names, trim, strip, clean, confirmed_extra=False):
@@ -2058,9 +2058,9 @@ class App:
         if not rows:
             raise ValueError("none of these songs can be finished yet")
         if any(r["confirm"] for r in rows) and not confirmed_extra:
-            raise ValueError("some songs are Fair or worse and not ear-ticked: confirm them first")
+            raise ValueError("some songs are Fair or worse and you haven't said they sound right: confirm them first")
         bid = self.new_batch("finish", [r["name"] for r in rows])
-        j = Job("finish", "", f"Finish {len(rows)} song(s)", [],
+        j = Job("finish", "", f"Finish {len(rows)} song{'' if len(rows) == 1 else 's'}", [],
                 {"act": "finish", "rows": rows, "batch": bid, "tkind": "finish",
                  "trim": bool(trim), "strip": bool(strip), "clean": bool(clean)})
         j.plan = [{"title": f"Finish {r['name']}", "tkind": "finish", "status": "pending",
@@ -2168,8 +2168,12 @@ class App:
                     log(f"Recycle Bin: {x}")
                 for x in err:
                     log(f"Could not move: {x}")
-                did.append(f"{len(ok)} leftover(s) to the Recycle Bin ({size / 1024 ** 2:.0f} MB)"
-                           + (f", {len(err)} could not be moved and stay in the song's folder" if err else ""))
+                if ok:
+                    did.append(f"{len(ok)} leftover file{'' if len(ok) == 1 else 's'} moved to the Recycle Bin "
+                               f"({(size - sum(mv.size_of(x) for x in left if x.exists())) / 1024 ** 2:.0f} MB)")
+                if err:
+                    did.append(f"{len(err)} leftover file{'' if len(err) == 1 else 's'} could not be moved to the "
+                               "Recycle Bin and stayed in the song's folder")
                 self.state.song(name).pop("undo_leftovers", None)
         st = self.state.song(name)
         st["done"] = {"at": int(time.time()), "sig": video_sig(f)}
@@ -2278,7 +2282,7 @@ class App:
             self.state.data.setdefault("cons", {})[name] = rec
         ok = [s for s in rec["songs"] if not s.get("error")]
         bad = [s for s in rec["songs"] if s.get("error")]
-        job.meta["summary"] = (f"{len(ok)} song(s) ready to work on" if ok else "nothing could be read") + \
+        job.meta["summary"] = (f"{len(ok)} song{'' if len(ok) == 1 else 's'} ready to work on" if ok else "nothing could be read") + \
             (f"; {len(bad)} not: {bad[0]['why']}" if bad else "") + (f" ({rec['why']})" if rec.get("error") else "")
         self.state.save()
 
@@ -2791,12 +2795,12 @@ def listen_spots(app, name, spot_check=False):
     stuck = info.get("stuck")
     if stuck:
         for t in stuck.get("listen") or []:
-            cand.append((t, "suggested by the rule: " + stuck["reason"].lower()))
+            cand.append((t, "worth a look"))
     chk = st.get("check") or {}
     rows = (chk.get("verify_full") or {}).get("windows_detail") or []
     if rows:
         w = max(rows, key=lambda r: abs(r[1]))
-        cand.append((w[0], f"worst miss, about {abs(w[1]):.0f} ms {'late' if w[1] > 0 else 'early'}"))
+        cand.append((w[0], f"the most off, about {abs(w[1]) / 1000:.2f} s"))
     cand.append((min(30.0, L / 4), "start"))
     cand.append((max(15.0, L - 20), "end"))
     picked = []
@@ -4507,7 +4511,7 @@ class Handler(BaseHTTPRequestHandler):
                 st["ear"] = False
                 st["ear_note"] = {"reason": (b.get("reason") or "other")[:80], "text": (b.get("text") or "")[:300],
                                   "at": int(time.time()), "sig": video_sig(f)}
-                app.hist(name, "Ear: needs work", "done", st["ear_note"]["reason"])
+                app.hist(name, "Ear: sounds off", "done", st["ear_note"]["reason"])
                 app.state.save()
                 self.send_json({"ok": True})
             elif u.path == "/api/action":
@@ -4756,7 +4760,7 @@ class Handler(BaseHTTPRequestHandler):
         elif act == "repair":
             j = app.queue_tool(name, "repair", [], "Repair", act, "repair")
         elif act == "repair-chords":
-            j = app.queue_tool(name, "repair", ["--chords"], "Repair (chords)", act, "chords")
+            j = app.queue_tool(name, "repair", ["--chords"], "Repair by chords", act, "chords")
         elif act == "fix":
             j = app.queue_tool(name, "fix", [], "Fix (retime)", act, "fix")
         elif act == "trim":

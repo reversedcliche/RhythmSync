@@ -101,15 +101,15 @@ def status(app=None):
     yt, deno = shutil.which("yt-dlp"), shutil.which("deno") or shutil.which("node")
     sep = cfg.separation()
     tools = [{"name": "ffmpeg", "need": "required", "ok": ok, "note": note, "install": "" if ok else "ffmpeg", "from": "gyan.dev, through winget, under its own licence (GPL)"},
-             {"name": "yt-dlp", "need": "to search for and download videos", "ok": bool(yt),
+             {"name": "yt-dlp", "need": "needed to find and download videos", "ok": bool(yt),
               "note": yt or "not found", "install": "yt-dlp", "update": bool(yt),
               "from": "its Python package. Update it when YouTube downloads stop working"},
-             {"name": "JavaScript runtime for yt-dlp", "need": "recommended", "ok": bool(deno),
+             {"name": "JavaScript runtime for yt-dlp", "need": "recommended: helps yt-dlp with YouTube", "ok": bool(deno),
               "note": deno or "not found, so some YouTube formats may be missing", "install": "" if deno else "deno",
               "from": "deno.com, through winget, under its own licence (MIT)"},
-             {"name": "Vocal and drum separation", "need": "optional: anchor proposals and lyrics", "ok": sep is not None,
+             {"name": "Vocal and drum separation", "need": "optional: extra help in the anchor editor. Most people don't need it", "ok": sep is not None,
               "note": f"{sep[0]} ({'processor' if sep[1] == 'cpu' else 'graphics card'})" if sep
-              else f"off. To add it, run {Path(__file__).with_name('setup_separation.bat')} (about 5 GB, best with a graphics card)"}]
+              else f"Not installed. To add it, run {Path(__file__).with_name('setup_separation.bat')} (about 5 GB, best with a graphics card)"}]
     for t in tools:
         t["job"] = _JOBS.get({"JavaScript runtime for yt-dlp": "deno"}.get(t["name"], t["name"]), {"state": ""})
     return {"first": app is None, "values": vals, "tools": tools, "config": str(cfg.path())}

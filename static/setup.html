@@ -19,11 +19,11 @@ summary{cursor:pointer;font-weight:600}
 <p class="muted" id="intro"></p>
 <form id="form">
 <div class="card">
-<div class="f"><label for="game">Your game</label><span class="muted">Both games can use the same synced songs.</span><select id="game"><option value="all">Clone Hero, or both</option><option value="yarg">YARG only</option></select></div>
-<div class="f"><label for="video_type">Video type</label><span class="muted">For new downloads and repairs. You can change it at any time.</span><select id="video_type"><option value="h264">H.264: plays in both games, biggest files</option><option value="h265">H.265: smaller files, may not play in Clone Hero</option><option value="av1">AV1: smallest files, may not play in Clone Hero</option></select></div>
-<div class="f"><label for="working">Working folder</label><span class="muted">Put copies of your songs here, one folder for each song. Rock Band CONs go in as they are. RhythmSync changes the songs in this folder, so don't choose the game's own songs folder. It is made if it doesn't exist.</span><input id="working" autocomplete="off"></div>
+<div class="f"><label for="working">Working folder</label><span class="muted">Where you put copies of the songs you want to work on. RhythmSync changes the songs in it, so don't choose your game's own songs folder. A new folder is made for you.</span><input id="working" autocomplete="off"></div>
+<div class="f"><label for="game">Your game</label><span class="muted">Sets the video type below. Both games can use the same synced songs.</span><select id="game"><option value="all">Clone Hero, or both</option><option value="yarg">YARG only</option></select></div>
+<div class="f"><label for="video_type">Video type</label><span class="muted">The kind of video file RhythmSync makes. Not sure? Leave it as it is.</span><select id="video_type"><option value="h264">H.264: plays in both games, biggest files</option><option value="h265">H.265: smaller files, may not play in Clone Hero</option><option value="av1">AV1: smallest files, may not play in Clone Hero</option></select></div>
 </div>
-<div class="card" style="margin-top:16px"><h2>Programs</h2><div id="tools" style="margin-top:10px"></div></div>
+<div class="card" style="margin-top:16px"><h2>Programs</h2><span class="muted">Free programs that RhythmSync uses. If one is missing, you can install it here.</span><div id="tools" style="margin-top:10px"></div></div>
 <details class="card" style="margin-top:16px"><summary>Optional program locations</summary>
 <div class="f"><label for="audacity_exe">Audacity</label><span class="muted">Only if Audacity isn't found by itself.</span><input id="audacity_exe" autocomplete="off" placeholder="C:\Program Files\Audacity\Audacity.exe"></div>
 <div class="f"><label for="separation_python">Separation Python</label><span class="muted">Filled in by setup_separation.bat. Choose your own python.exe if you made that environment yourself.</span><input id="separation_python" autocomplete="off"></div>
@@ -31,7 +31,7 @@ summary{cursor:pointer;font-weight:600}
 </details>
 <div id="msg" role="status"></div>
 <button class="btn primary" id="save">Save</button>
-<p class="kv">Saved in <span class="mono" id="cfg"></span></p>
+<p class="kv" id="where">Saved in <span class="mono" id="cfg"></span></p>
 </form>
 </main>
 <script>
@@ -40,8 +40,8 @@ const msg=(t,bad)=>{$('msg').textContent=t;$('msg').style.color=bad?'var(--bad)'
 function showTools(r){$('tools').replaceChildren(...r.tools.map(t=>{const d=document.createElement('div');d.className='t';
   const m=document.createElement('span');m.className='m';m.textContent=t.ok?'✓':t.need==='required'?'✕':'○';m.style.color=t.ok?'var(--ok)':t.need==='required'?'var(--bad)':'var(--muted)';
   const n=document.createElement('div');n.className='n';const b=document.createElement('b');b.textContent=t.name;const s=document.createElement('span');s.className='kv';s.textContent=' '+t.need;
-  const p=document.createElement('div');p.className='kv mono';p.textContent=t.note;n.append(b,s,p);
-  if(t.install){const w=document.createElement('div'),busy=t.job.state==='running',x=document.createElement('button');w.style.marginTop='6px';x.type='button';x.className='btn sm'+(t.need==='required'?' primary':'');x.disabled=busy;
+  const p=document.createElement('div');p.className='kv mono';p.textContent=t.ok&&/[\\/]/.test(t.note)?'Installed':t.note;p.title=t.note;n.append(b,s,p);
+  if(t.install&&!(t.update&&first)){const w=document.createElement('div'),busy=t.job.state==='running',x=document.createElement('button');w.style.marginTop='6px';x.type='button';x.className='btn sm'+(t.need==='required'?' primary':'');x.disabled=busy;
    x.textContent=busy?(t.update?'Updating…':'Installing…'):t.update?'Update':`Install ${t.install==='deno'?'Deno':t.install}`;x.onclick=()=>install(t.install);
    const h=document.createElement('span');h.className='kv';h.textContent=' From '+t.from+'.';w.append(x,h);
    if(t.job.state==='failed'){const e=document.createElement('div');e.className='kv';e.style.color='var(--bad)';e.textContent='It could not be installed: '+t.job.note;w.append(e)}
@@ -51,14 +51,14 @@ function showTools(r){$('tools').replaceChildren(...r.tools.map(t=>{const d=docu
 // installing goes on in the background: only the list of programs is refreshed, never the fields being filled in
 async function install(tool){try{const r=await fetch('/api/install-tool',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tool})});
   const j=await r.json();if(!r.ok)throw new Error(j.error||'it could not be installed');watch()}catch(x){msg(x.message,true)}}
-let watching=false;
+let watching=false,first=false;
 async function watch(){if(watching)return;watching=true;try{for(;;){const r=await (await fetch('/api/setup')).json();showTools(r);if(!r.tools.some(t=>t.job.state==='running'))break;await new Promise(z=>setTimeout(z,2000))}}
  catch(x){msg('RhythmSync is not answering. Start it again.',true)}finally{watching=false}}
 setInterval(()=>fetch('/api/setup').catch(()=>{}),30000);   // keeps the app running while this page is open
 async function load(){const r=await (await fetch('/api/setup')).json();
- showTools(r);
- $('back').hidden=r.first;$('h').textContent=r.first?'Welcome to RhythmSync':'Settings';
- $('intro').textContent=r.first?'Choose the folder you will work in. Type or paste its full path; you can change everything here later.':'Another Working folder is used after RhythmSync is started again.';
+ first=r.first;showTools(r);
+ $('back').hidden=r.first;$('where').hidden=r.first;$('h').textContent=r.first?'Welcome to RhythmSync':'Settings';
+ $('intro').textContent=r.first?'The choices below are fine for most people. Check them, then press Save and start. You can change them later under Settings.':'If you change the Working folder, close RhythmSync and start it again.';
  $('save').textContent=r.first?'Save and start':'Save';$('cfg').textContent=r.config;
  for(const k of F)$(k).value=r.values[k]||(k==='game'?'all':k==='video_type'?'h264':'');
  return r}

@@ -8,13 +8,13 @@
 <script>window.APP_NAME="{{APP_NAME}}"</script>
 </head><body class="g3">
 <nav id="nav" aria-label="Views">
-  <div class="brand" onclick="go('home')"><i></i><span>{{APP_NAME}}</span><span class="tag" id="vertag">3.2.0</span></div>
+  <div class="brand" onclick="go('home')"><i></i><span>{{APP_NAME}}</span><span class="tag" id="vertag">3.3.0</span></div>
   <div id="navlinks"></div>
   <div class="spacer"></div>
   <div class="nsw">
     <label class="sw" title="Animations on the song page and in the anchor editor (the same switch as in the editor)"><span>Animations</span><input type="checkbox" id="gaAnim" onchange="anSet(this.checked)"></label>
-    <button class="sw chip" id="bgchip" onclick="toggleBg()"><span class="dot"></span><span id="bgtxt">Background previews</span></button>
-    <button class="sw chip" id="prepchip" onclick="togglePrep()"><span class="dot"></span><span id="preptxt">Editor prep</span></button>
+    <button class="sw chip" id="bgchip" onclick="toggleBg()"><span class="dot"></span><span id="bgtxt">Make previews ahead</span></button>
+    <button class="sw chip" id="prepchip" onclick="togglePrep()"><span class="dot"></span><span id="preptxt">Prepare hard songs</span></button>
     <button class="sw chip" id="jobchip" onclick="toggleTray()"><span class="dot"></span><span id="jobtxt">Jobs</span></button>
   </div>
   <div id="crumbs" hidden></div>

@@ -2,7 +2,7 @@
 
 The browser page and the sync tool (`yarg_sync.py`) have their own version numbers.
 
-## First release (page 3.2.0, tool 1.27.15)
+## First release (page 3.3.0, tool 1.27.15)
 
 - **Sync:** measures the delay between a music video and its song, writes it to `song.ini`, checks it across the whole song and gives a verdict.
 - **Repair:** corrects videos that run at another speed, or that have scenes added or cut.

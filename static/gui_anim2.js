@@ -93,7 +93,7 @@ function batchFinish(sm){if(G2.sum[sm.id])return;G2.sum[sm.id]=1;if(!on()||!vis(
   piles.forEach((p,i)=>{const[bx,bw]=bars[i],x=mix(10+cw*(i+.5),bx+bw/2,m),y=mix(fl+26,124,m),have=rows.filter((r,j)=>pileOf(r)===p&&t>=.3+j*dt+.42).length;
    g.textAlign='center';g.font='700 '+(bw<40&&m>.5?16:22)+'px '+FB;g.fillStyle=have?PILES[p][1]:'#4a5060';g.fillText(have,x,y);g.font='12px '+FB;g.fillStyle=C.dim;if(!(m>.5&&bw<46))g.fillText(PILES[p][0],x,y+16)});
   g.textAlign='left';g.font='600 13px '+FB;g.fillStyle=C.ink;g.fillText(done<n?`${done} of ${n}`:`${n} song${n===1?'':'s'} in ${typeof dur==='function'?dur(sm.secs):sm.secs+' s'}`,10,18);
-  const s2=seg(t,drop+.8,.5);if(s2){const c=sm.counts||{},parts=[c.ready?`${c.ready} ready to finish`:'',c.ear?`${c.ear} for your ear`:'',c.needs?`${c.needs} need work`:''].filter(Boolean).join(', ');
+  const s2=seg(t,drop+.8,.5);if(s2){const c=sm.counts||{},parts=[c.ready?`${c.ready} ready to finish`:'',c.ear?`${c.ear} to listen to`:'',c.needs?`${c.needs} need work`:''].filter(Boolean).join(', ');
    g.globalAlpha=s2;g.font='600 14px '+FB;g.fillStyle=C.green;g.fillText(parts,10,40);g.globalAlpha=1}
   if(t<T)raf=requestAnimationFrame(fr)}
  raf=requestAnimationFrame(fr)}

@@ -110,7 +110,7 @@ class Stfs:
         self.f.seek(off)
         b = self.f.read(n)
         if len(b) != n:
-            raise ConError("damaged", "the package is shorter than its own table says (cut off?)")
+            raise ConError("damaged", "The file is incomplete. Copy it into the Working folder again")
         return b
 
     def _read_header(self):
@@ -198,7 +198,7 @@ class Stfs:
         for b in blocks:
             off = self.block_offset(b)
             if off + BLOCK > self.size and off + (size - len(out)) > self.size:
-                raise ConError("damaged", f"{name} runs past the end of the package (cut off?)")
+                raise ConError("damaged", "The file is incomplete. Copy it into the Working folder again")
             out += self._at(off, min(BLOCK, size - len(out)))
         return bytes(out[:size])
 
@@ -404,7 +404,7 @@ def make_work_folder(con_path, song, folder, ffmpeg=None, log=print):
         if song.get("mid"):
             s.copy_to(song["mid"], folder / "notes.mid")
         if not song.get("plain"):
-            raise ConError("encrypted", "This CON's audio is encrypted, so the tool can't read it")
+            raise ConError("encrypted", "Its audio is encrypted, so RhythmSync can't use it")
         mogg = s.read(song["mogg"])
     start = struct.unpack("<I", mogg[4:8])[0]
     if not 8 <= start < len(mogg) or mogg[start:start + 4] != b"OggS":
@@ -780,7 +780,7 @@ def extract_all(con, working, ffmpeg=None, log=print):
         if not sg.get("mogg") or not sg.get("mid"):
             res.update(error="damaged", why="the song's chart or audio is missing from the CON")
         elif not sg["plain"]:
-            res.update(error="encrypted", why="This CON's audio is encrypted, so the tool can't read it")
+            res.update(error="encrypted", why="Its audio is encrypted, so RhythmSync can't use it")
         else:
             tmp = working / f"{READING}{safe_name(sg['short'], 40)}_{os.getpid()}"
             try:

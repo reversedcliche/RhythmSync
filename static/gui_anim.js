@@ -62,7 +62,7 @@ function frame(){GA.raf=0;const s=GA.sc;if(!s||!on())return;if(document.visibili
 function verify(s,t){const v=s.d,rows=v.rows,N=rows.length,L=s.len||((rows[N-1]||[0])[0]+10),a=.2,dd=2,y=34,h=96,X=u=>10+u/L*(W-20);
  const k=seg(t,a,dd),scanX=X(L*k),done=k>=1,ok=rows.filter(r=>r[3]).length,cnt=rows.filter(r=>X(r[0])<=scanX).length;
  const vc=/Excellent|Good/.test(v.verdict)?C.green:/Fair/.test(v.verdict)?C.warn:C.red;
- head('Verify',done?null:`Checking ${cnt} of ${N}`,C.amber);lane(y,h,'Song');
+ head('Check',done?null:`Checking ${cnt} of ${N}`,C.amber);lane(y,h,'Song');
  const P=peaks(s.song,'song'),edge=i=>i<0?0:i>=N?L:(rows[i][0]+rows[i+1>=N?i:i+1][0])/2;
  const cellOf=u=>{let lo=0,hi=N-1;while(lo<hi){const m=(lo+hi)>>1;if(edge(m)<u)lo=m+1;else hi=m}return lo};
  for(let i=0;i<N;i++){const x0=X(i?edge(i-1):0),x1=X(i===N-1?L:edge(i)),bad=!rows[i][3],p=seg(t,a+rows[i][0]/L*dd,.35),col=bad?C.red:C.green;

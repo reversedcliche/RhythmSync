@@ -82,9 +82,8 @@ def stuck_reason(folder, name_title, artist, check, sync_outcome, sync_note, ste
             and sync_outcome != "blocked" and r["reason"] != "Only part of the song is off":
         # the video plays the very same recording, so the timing really is off: repair/fix can work
         r.update({"reason": "Same recording, timing off",
-                  "detail": f"the video's audio is the same recording ({fp_line(fp)}), so the misses are real "
-                            "timing errors" + (f"; {r['detail']}" if r.get("detail") else ""),
-                  "suggestion": "Repair (or Fix for a steady drift) should work; listen first if Sync already tried",
+                  "detail": "The video plays this exact recording, but some parts are early or late.",
+                  "suggestion": "Watch the preview. If it looks off, press Repair, or line it up by hand in the anchor editor.",
                   "action": "listen", "unclear": False})
     return r
 
@@ -115,12 +114,12 @@ def _stuck_reason(folder, name_title, artist, check, sync_outcome, sync_note, st
             bits.append("the video's audio is " + fp_line(fp))
         return {"reason": "Likely wrong video", "detail": "; ".join(bits),
                 "tag": "refused" if sync_outcome == "blocked" else "rule",
-                "suggestion": "Pick another video", "action": "pick-video", "listen": [], "unclear": False}
+                "suggestion": "Pick another video.", "action": "pick-video", "listen": [], "unclear": False}
 
     # 5. refused (no wrong-video signs)
     if sync_outcome == "blocked":
-        return {"reason": "Tool refused", "detail": sync_note or "", "tag": "refused",
-                "suggestion": "Check it by hand", "action": "", "listen": [], "unclear": False}
+        return {"reason": "Sync could not set a delay", "detail": sync_note or "", "tag": "refused",
+                "suggestion": "Pick another video, or line it up by hand in the anchor editor.", "action": "", "listen": [], "unclear": False}
 
     counted = len(rows)
     landed = [r for r in rows if r[3]]
@@ -130,8 +129,8 @@ def _stuck_reason(folder, name_title, artist, check, sync_outcome, sync_note, st
     #     against a different take, so a low score does not mean the sync is bad
     if fp and fp.get("verdict") in ("different recording", "partly the same"):
         return {"reason": "Another performance or mix in the video",
-                "detail": f"the video's audio is {fp_line(fp)}, so the check can't confirm sync",
-                "tag": "rule", "suggestion": "Judge by ear, or try Repair (chords)", "action": "listen",
+                "detail": f"The video's sound isn't the same recording as the song ({fp_line(fp)}), so it can't be checked by measuring.",
+                "tag": "rule", "suggestion": "Watch the preview and decide yourself. If it is off, try Repair by chords.", "action": "listen",
                 "listen": _spread(rows, slen), "unclear": False}
 
     # 2. different performance: chords was tried and helped but not enough,
@@ -139,9 +138,9 @@ def _stuck_reason(folder, name_title, artist, check, sync_outcome, sync_note, st
     chords_kept = any("chords" in str(s.get("step", "")).lower() and "kept" in str(s.get("result", ""))
                       for s in steps or [])
     if chords_kept:
-        return {"reason": "Different performance", "detail": "the chord method helped but could not reach Good "
-                "(a mime, re-recording or live take?)", "tag": "rule",
-                "suggestion": "Listen; mark as a different version if it is one", "action": "listen",
+        return {"reason": "Different performance", "detail": "It may be a live take or a new recording. Repair by chords "
+                "helped, but not enough to be sure.", "tag": "rule",
+                "suggestion": "Watch the preview and decide yourself.", "action": "listen",
                 "listen": _spread(rows, slen), "unclear": False}
 
     # 3. only part of the song is off: most windows land, misses bunched
@@ -151,19 +150,19 @@ def _stuck_reason(folder, name_title, artist, check, sync_outcome, sync_note, st
             t0, t1 = run[0][0] - 7.5, run[-1][0] + 7.5
             avg = sum(abs(r[1]) for r in run) / len(run)
             return {"reason": "Only part of the song is off",
-                    "detail": f"{mmss(t0)}–{mmss(t1)} is about {avg:.0f} ms out; the rest lines up",
-                    "tag": "rule", "suggestion": f"Listen at {mmss((t0 + t1) / 2)}; probably fine",
+                    "detail": f"{mmss(t0)}–{mmss(t1)} is about {avg / 1000:.2f} s off. The rest lines up.",
+                    "tag": "rule", "suggestion": f"Watch the preview at {mmss((t0 + t1) / 2)}. It is probably fine.",
                     "action": "listen", "listen": [(t0 + t1) / 2], "unclear": False}
 
     # 4. the check is being fussy: few windows could be judged, most land
     if counted and counted < 12 and len(landed) / counted >= 0.6:
-        return {"reason": "Check is being fussy",
-                "detail": f"only {counted} parts of the song could be checked; {len(landed)} of them line up",
-                "tag": "rule", "suggestion": "Listen at a few spots", "action": "listen",
+        return {"reason": "Not enough to measure",
+                "detail": f"Only {counted} parts of the song could be checked. {len(landed)} of them line up.",
+                "tag": "rule", "suggestion": "Watch the preview at a few spots and decide yourself.", "action": "listen",
                 "listen": _spread(rows, slen), "unclear": False}
 
-    return {"reason": "unclear", "detail": "the numbers do not point to one cause",
-            "tag": "rule", "suggestion": "Line it up by ear in the anchor editor", "action": "ask",
+    return {"reason": "Cause unclear", "detail": "The check didn't find one clear cause.",
+            "tag": "rule", "suggestion": "Watch the preview. If it looks off, line it up by hand in the anchor editor.", "action": "ask",
             "listen": _spread(rows, slen), "unclear": True}
 
 

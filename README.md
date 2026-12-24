@@ -31,10 +31,12 @@ You need Windows 10 or 11 (64-bit).
 
 1. Download `RhythmSync-Setup.exe` from [Releases](https://github.com/reversedcliche/RhythmSync/releases) and run it. It installs for your account only, without administrator rights.
    - Windows may show **Windows protected your PC**, because the installer isn't signed. If you downloaded it from this page, choose **More info > Run anyway**.
-2. RhythmSync opens in its own window. Choose your game, video type and Working folder. You can change them later under **Settings**.
+2. RhythmSync opens in its own window. The suggested choices are fine for most people: press **Save and start**. You can change them later under **Settings**.
 3. If ffmpeg is marked as missing under **Programs**, press **Install ffmpeg**.
 
-![The setup page](docs/setup.png)
+The **Overview** always shows what to do next.
+
+![The setup page](docs/setup.jpg)
 
 Close the window when you are done. Jobs that are still running are finished first. To remove RhythmSync, use **Settings > Apps** in Windows. Your songs, backups and settings are kept.
 
@@ -57,10 +59,11 @@ Close the window when you are done. Jobs that are still running are finished fir
 ## Sync a song
 
 1. Copy the song's folder into the Working folder, then press **Refresh** in **All songs**.
-2. **Sync** measures and checks it. **Find a video** comes first if it has none.
-3. **Preview 25 s** or **Full song** lets you check it yourself.
-4. **Finish** trims the video, removes its sound and cleans up.
-5. Move the song's folder to your game's songs folder, replacing the old one, and rescan songs in the game.
+2. If it has no video, **Find a video** searches YouTube and you pick one.
+3. **Sync** works out when the video has to start, and checks the whole song.
+4. **Preview 25 s** or **Full song** lets you check it yourself. You hear the song, not the video's own sound, so watch the singer's lips and the drummer's hands. Songs that Sync isn't sure about wait under **Listen**.
+5. **Finish** trims the video, removes its sound and cleans up.
+6. Move the song's folder to your game's songs folder, replacing the old one, and rescan songs in the game.
 
 ## Clone Hero and YARG
 
