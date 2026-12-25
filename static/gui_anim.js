@@ -44,7 +44,7 @@ function mount(){const s=GA.sc;if(!s)return false;const el=stage();
  if(s.kind==='repair'&&typeof AE!=='undefined'&&AE.open&&AE.name===s.song&&document.getElementById('aeOv')){
   const o=document.getElementById('aeOv');el.classList.add('gafloat');if(el.parentNode!==o)o.appendChild(el);return true}
  el.classList.remove('gafloat');const p=document.getElementById('panel');if(!p||S.view!=='work'||S.sel!==s.song){if(el.parentNode)el.remove();return false}
- const ph=p.querySelector('.ph');if(!ph)return false;if(el.previousSibling!==ph)ph.after(el);return true}
+ const ph=p.querySelector('.stepbar')||p.querySelector('.ph');if(!ph)return false;if(el.previousSibling!==ph)ph.after(el);return true}
 function hide(){GA.sc=null;GA.next=null;if(GA.el&&GA.el.parentNode)GA.el.remove();if(GA.raf){cancelAnimationFrame(GA.raf);GA.raf=0}}
 function begin(kind,song,d,extra){if(!on())return;const sc=Object.assign({kind,song,d,t0:now()},extra||{});
  if(GA.sc&&GA.sc.song===song&&GA.sc.t0!=null&&now()-GA.sc.t0<GA.sc.dur&&GA.sc.kind!==kind){GA.next=sc;return}GA.sc=sc;warm(song);paint()}

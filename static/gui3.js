@@ -42,16 +42,16 @@ function rowHtml(s){const [vt,vc]=verdictTxt(s);const w=s.check&&!s.stale&&s.che
 <div class="st"><div class="t1"><span data-pring="${esc(s.name)}">${pringHtml(s.name)}</span>${conMark(s)}${esc(s.title)}</div><div class="t2">${esc(s.artist)}</div></div>
 <div class="sv"><div style="color:${vc}">${esc(vt)}${s.stale?'<span class="stale">*</span>':''}${w}${s.ear?'<span class="earm" title="You said it sounds right">✓</span>':''}</div><div class="t2 nx" data-next="${esc(s.name)}" data-idle="${esc(nx)}">${esc(nx)}</div></div></div>`}
 async function renderWork(){const lst=$('#slist'),keepL=lst?lst.scrollTop:0,keep=$('#panel')?$('#panel').scrollTop:0;const vp=document.querySelector('#panel video');const vt=vp?[vp.currentSrc,vp.currentTime,vp.paused]:null;
- const r=S._noFetch&&S._lastR?S._lastR:await api('/api/songs');S._noFetch=false;if(S.view!=='work')return;S._lastR=r;S.songs=r.songs;S.working=r.working;drawNav();const sg=S.songs;const cnt=f=>sg.filter(s=>inFilter(s,f)).length;
+ const r=S._noFetch&&S._lastR?S._lastR:await api('/api/songs');S._noFetch=false;if(S.view!=='work')return;S._lastR=r;S.songs=r.songs;S.working=r.working;drawNav();const sg=S.songs;if(S.sel&&!sg.some(s=>s.name===S.sel))S.sel=null;const cnt=f=>sg.filter(s=>inFilter(s,f)).length;
  S.tick=new Set([...S.tick].filter(n=>sg.some(s=>s.name===n)));
  const sm=r.summary&&!dismissed(r.summary.id)?summaryCard(r.summary,true):'';
  if(S.layout==='table'&&!S.sel){await renderTable(r,sg,cnt,sm,keep,vt);return}
  const q=S.q.trim().toLowerCase();let shown=sg.filter(s=>inFilter(s,S.filter));if(q)shown=shown.filter(s=>(s.title+' '+s.artist+' '+s.name).toLowerCase().includes(q));shown=sortSongs(shown);S.shown=shown.map(s=>s.name);
  const fl=(FILTERS.find(x=>x[0]===S.filter)||[0,S.filter])[1];
  const act=S.filter==='novideo'?abtn('search-all',`Search ${cnt('novideo')}…`,'sm primary','',"searchAll()"):S.filter==='needs'&&cnt('needs')?abtn('sync-all',`Sync ${cnt('needs')}`,'sm primary','',"start('sync-all','',()=>syncAll())"):'';
- const head=`<div class="lh"><div class="lt"><b>${esc(fl)}</b><span class="mono muted">${shown.length}</span><span class="spacer"></span>${act}<button class="btn sm" onclick="refreshWork()" title="Look in the Working folder for songs you added">Refresh</button><button class="btn sm" onclick="setLayout('table')">${S.layout==='table'?'Back to table':'Table'}</button></div>
+ const head=`<div class="lh"><div class="lt"><b>${esc(fl)}</b><span class="mono muted">${shown.length}</span><span class="spacer"></span>${act}<button class="btn sm" onclick="addSongs()">Add songs</button><button class="btn sm" onclick="setLayout('table')">${S.layout==='table'?'Back to table':'Table'}</button></div>
 <div class="lt"><input id="q3" placeholder="Find a song" value="${esc(S.q)}" oninput="S.q=this.value;clearTimeout(S._qt);S._qt=setTimeout(()=>(S._noFetch=true,renderWork()).then(()=>{const i=$('#q3');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}}),160)"><select onchange="S.sort=this.value;localStorage.setItem('rs3-sort',this.value);renderWork()" title="Sort"><option value="need" ${S.sort==='need'?'selected':''}>To do first</option><option value="title" ${S.sort==='title'?'selected':''}>Title</option><option value="recent" ${S.sort==='recent'?'selected':''}>Last change</option></select></div></div>`;
- const rows=shown.map(rowHtml).join('')||`<div class="empty">${sg.length?(q?'No song matches.':EMPTY[S.filter]||'No songs here.'):'No songs in the Working folder yet. Copy song folders or Rock Band CONs into it, then press Refresh. <div style="margin-top:10px"><button class="btn sm" onclick="openFolder()">Open the folder</button></div>'}</div>`;
+ const rows=shown.map(rowHtml).join('')||`<div class="empty">${sg.length?(q?'No song matches.':EMPTY[S.filter]||'No songs here.'):'No songs yet. Add some, or drop song folders on this window.<div style="margin-top:10px"><button class="btn sm primary" onclick="addSongs()">Add songs</button></div>'}</div>`;
  const right=S.sel?'<div id="panel" class="spage"></div>':`<div class="spage none">${sm}<div class="empty big">${!sg.length?'Your songs show up on the left.':shown.length?'Pick a song on the left to see it here.':''}</div></div>`;
  $('#main').innerHTML=`<div class="l3"><section class="scol">${head}${S.sel&&sm?`<div class="smwrap">${miniSummary(r.summary)}</div>`:''}${conProblems(r)}<div id="slist">${rows}</div></section>${right}</div>`;
  const l2=$('#slist');if(l2){l2.scrollTop=keepL;if(S._jump){const e=l2.querySelector('.srow.sel');if(e&&(e.offsetTop<l2.scrollTop||e.offsetTop>l2.scrollTop+l2.clientHeight-60))e.scrollIntoView({block:'center'})}}
@@ -60,7 +60,7 @@ function miniSummary(s){const t=sumTitle(s);
  return `<div class="card summary mini"><div class="lt"><b>${t}</b><span class="spacer"></span><a href="#summaries">details</a><button class="btn ghost sm" onclick="dismiss('${s.id}')">✕</button></div><div class="kv">${sumLine(s)}</div>${(s.counts.ear||0)?`<div class="row-btns" style="margin-top:6px"><button class="btn sm" onclick="go('listen')">Listen to ${s.counts.ear}</button></div>`:''}</div>`}
 function setLayout(l){S.layout=l;localStorage.setItem('rs3-layout',l);if(l==='table')S.sel=null;go('work')}
 async function renderTable(r,sg,cnt,sm,keep,vt){const unchecked=sg.filter(s=>s.has_video&&(!s.check||s.stale)&&!s.audio_stripped&&s.bucket!=='done').length;
- const pipe=[['Songs',sg.length,`<button class="btn sm" onclick="refreshWork()" title="Look in the Working folder for songs you added">Refresh</button> <button class="btn sm" onclick="openFolder()">Open the folder</button>`],
+ const pipe=[['Songs',sg.length,`<button class="btn sm" onclick="addSongs()">Add songs</button> <button class="btn sm" onclick="openFolder()">Open the folder</button>`],
  ['Find a video',cnt('novideo'),abtn('search-all',`Search ${cnt('novideo')}…`,'sm','',"searchAll()")+(cnt('found')?` <button class="btn ghost sm" onclick="S.filter='found';renderWork()">${cnt('found')} found</button>`:'')],
  ['Sync',cnt('needs'),abtn('sync-all',cnt('needs')?`Sync ${cnt('needs')}`:'Sync',`sm${cnt('needs')?' primary':''}`,'',"start('sync-all','',()=>syncAll())")],
  ['Listen',cnt('ear'),`<button class="btn sm" onclick="go('listen')">Listen</button>`],
@@ -90,10 +90,23 @@ function liveRows(){$$('[data-next]').forEach(td=>{const n=td.dataset.next;const
  else if(tr.classList.contains('busy')){tr.classList.remove('busy');td.innerHTML=td.classList.contains('nx')?esc(td.dataset.idle||''):(td.dataset.idle||'')}})}
 
 // ---- the song page
+// 3.4.0: charts, numbers, anchors, logs and the rarer tools only show with Advanced on (elements with the class adv)
+S.adv=localStorage.getItem('rs-adv')==='1';document.body.classList.toggle('simple',!S.adv);
+function setAdv(on){S.adv=on;localStorage.setItem('rs-adv',on?'1':'0');document.body.classList.toggle('simple',!on);toast(on?'Charts, numbers and more tools are shown':'Only the main steps are shown')}
+const STEPS=['Video','Sync','Watch','Finish'];
+const stepNow=s=>s.bucket==='done'?5:!s.has_video&&!s.alt_video?1:s.bucket==='needs'?2:s.bucket==='ear'?3:4;
+function stepBar(s){const at=stepNow(s);return `<ol class="stepbar" aria-label="Steps">${STEPS.map((l,i)=>{const n=i+1,opt=n===3&&at===4&&!s.ear,c=opt?'opt':n<at?'ok':n===at?'on':'';
+  return `<li class="${c}" data-n="${n}" ${n===at?'aria-current="step"':''}><i>${c==='ok'?'✓':n}</i><span>${l}${opt?' <em>if you like</em>':''}</span></li>`}).join('')}</ol>`}
+// the step a running job belongs to pulses
+function liveBar(){const b=$('#panel .stepbar');if(!b||!S.song)return;const j=jobsFor(S.sel).find(x=>x.status==='running'),k=!j?0:j.kind==='download'||j.act==='search'?1:j.kind==='finish'?4:/^(sync|repair|repair-chords|fix|anchor-repair|verify)$/.test(j.act||j.kind)?2:0;
+ b.querySelectorAll('li').forEach(e=>e.classList.toggle('busy',+e.dataset.n===k))}
+// under the preview, once there is something to judge
+function matchBox(s){if(!s.has_video||s.ear||!['ear','ready'].includes(s.bucket))return'';return `<div class="mbx"><b>Does it match?</b><button class="btn sm" onclick="earSet(S.sel,true)">It matches</button><button class="btn sm" onclick="songOff()">It's off…</button>${s.bucket==='ready'?'<span class="kv">The check says yes, so this is optional.</span>':''}</div>`}
+async function songOff(){const s=S.song;if(!s)return;try{if(await askOff(s))renderWork()}catch(e){toast(esc(e.message),{bad:true})}}
 function recAction(s){if(s.bucket==='done')return `<button class="btn primary big" onclick="openFolder(${s.con?'':'S.sel'})">${s.con?(s.con.present?'Open the CON\'s folder':'Open the Working folder'):'Open its folder'}</button>`;if(s.stuck||s.ear_note)return'';
  if(!s.has_video)return `<button class="btn primary big" onclick="S.showPick=S.sel;renderPanel().then(()=>$('#pick')?.scrollIntoView({behavior:'smooth'}))">${s.found&&s.found.n?'Choose a video':'Find a video'}</button>`;
  if(s.bucket==='needs')return abtn('sync','Sync','primary big',s.name,`start('sync',S.sel,()=>api('/api/sync',{name:S.sel}))`)+'<div class="kv" style="margin-top:6px">Works out when the video has to start, and checks the whole song. This takes a minute or so.</div>';
- if(s.bucket==='ear')return `<button class="btn primary big" onclick="go('listen')">Listen</button>`;
+ if(s.bucket==='ear')return '<div class="kv">Watch the preview, then press It matches or It\'s off under it.</div>';
  if(s.bucket==='ready')return `<button class="btn primary big" onclick="S.finNames=[S.sel];go('finish')">Finish…</button><div class="kv" style="margin-top:6px">It is in sync. Watch the preview if you like, then trim it, remove the video's sound and clean up.</div>`;
  return ''}
 function verdictBlock(s,c){const [vt,vc]=verdictTxt(s);const w=c&&!s.stale&&c.windows?String(c.windows).split('/'):null;
@@ -114,13 +127,13 @@ function sideHtml(s,c){return `${verdictBlock(s,c)}${earTick(s)}${conBox(s)}${c&
 // the song page's tick updates the list row, the menu counts and this side of the page in place, so the preview keeps playing
 async function earSet(n,v){try{await api('/api/ear',{name:n,value:v})}catch(e){toast(esc(e.message),{bad:true});return}toast(v?'Marked: ready to finish':'Mark removed');
  try{const r=await api('/api/songs');S._lastR=r;S.songs=r.songs;drawNav();const s=r.songs.find(x=>x.name===n);const row=document.querySelector(`#slist .srow[data-name="${CSS.escape(n)}"]`);if(s&&row){row.outerHTML=rowHtml(s);const nr=document.querySelector(`#slist .srow[data-name="${CSS.escape(n)}"]`);if(nr&&S.sel===n)nr.classList.add('sel')}
-  if(S.sel===n&&$('#panel .sright')){const s2=await api('/api/song?name='+enc(n));S.song=s2;$('#panel .sright').innerHTML=sideHtml(s2,s2.check_full)}liveRows();liveButtons()}catch(e){renderWork()}}
-function earTick(s){const ok=s.has_video&&s.bucket!=='done';if(!s.has_video)return'';return `<label class="ear3${ok?'':' off'}" title="${ok?'Tick this when the preview matches the song. The song can then be finished, whatever the check says.':'This song is finished'}"><input type="checkbox" ${s.ear?'checked':''} ${ok?'':'disabled'} onchange="earSet(S.sel,this.checked)"> I watched it and it matches</label>`}
+  if(S.sel===n&&$('#panel .sright')){const s2=await api('/api/song?name='+enc(n));S.song=s2;$('#panel .sright').innerHTML=sideHtml(s2,s2.check_full);const mb=$('#matchBox');if(mb)mb.innerHTML=matchBox(s2);const sb=$('#panel .stepbar');if(sb)sb.outerHTML=stepBar(s2)}liveRows();liveButtons()}catch(e){renderWork()}}
+function earTick(s){const ok=s.has_video&&s.bucket!=='done';if(!s.has_video)return'';return `<label class="ear3${ok?'':' off'}${s.ear?'':' adv'}" title="${ok?'Tick this when the preview matches the song. The song can then be finished, whatever the check says.':'This song is finished'}"><input type="checkbox" ${s.ear?'checked':''} ${ok?'':'disabled'} onchange="earSet(S.sel,this.checked)"> I watched it and it matches</label>`}
 // the menu opens inside the song page: a narrow window puts the button on the left, where it was cut off
 function placeMore(d){if(!d.open)return;const m=d.querySelector('.mbody'),p=$('#panel');if(!m||!p)return;const w=p.getBoundingClientRect(),b=d.getBoundingClientRect(),r=b.right-m.offsetWidth>=w.left+8?null:Math.max(w.left+12,Math.min(b.left,w.right-m.offsetWidth-24))-b.left;m.style.right=r==null?'':'auto';m.style.left=r==null?'':r+'px'}
 function moreMenu(s){const hv=s.has_video,snd=hv&&!s.audio_stripped,r=(s.facts||{}).resolution;
  const g=(t,items)=>items.filter(Boolean).length?`<div><div class="mh">${t}</div>${items.filter(Boolean).join('')}</div>`:'';
- const b=(act,label,fn,note)=>abtn(act,label,'mi',s.name,fn)+(note?`<div class="mn">${note}</div>`:'');
+ const b=(act,label,fn,note)=>abtn(act,label,'mi'+(/^(hevc|stripcover|trim|audacity)$/.test(act)?' adv':''),s.name,fn)+(note?`<div class="mn">${note}</div>`:'');
  return `<details class="more" ontoggle="placeMore(this)"><summary class="btn sm">More</summary><div class="mbody">
 ${g('Fix the sync',[snd&&b('repair','Repair',`start('repair',S.sel,()=>api('/api/action',{name:S.sel,action:'repair'}))`,'when the video jumps, or has scenes added or cut'),snd&&b('repair-chords','Repair by chords',`start('repair-chords',S.sel,()=>api('/api/action',{name:S.sel,action:'repair-chords'}))`,'when the video is a live or different recording'),snd&&b('fix','Fix speed',`start('fix',S.sel,()=>api('/api/action',{name:S.sel,action:'fix'}))`,'when it drifts apart slowly'),snd&&`<button class="mi" onclick="aeOpen(S.sel)">Line it up by hand<span class="mn">in the anchor editor</span></button>`,b('undo','Undo last change','undo()','brings the earlier video and delay back')])}
 ${g('Video file',[`<button class="mi" onclick="S.showPick=S.sel;renderPanel().then(()=>$('#pick')?.scrollIntoView({behavior:'smooth'}))">${hv?'Pick another video':'Find a video'}</button>`,s.alt_video&&b('convertvideo','Convert to video.mp4',`start('convertvideo',S.sel,()=>api('/api/action',{name:S.sel,action:'convertvideo'}))`),...(hv&&r?VT.filter(x=>x[0]!==vtOf(s)).map(x=>b('hevc',`Convert to ${x[1]}`,`start('hevc',S.sel,()=>api('/api/action',{name:S.sel,action:'hevc',video_type:'${x[0]}'}))`)):[]),r&&r.cover&&b('stripcover','Remove cover image',`start('stripcover',S.sel,()=>api('/api/action',{name:S.sel,action:'stripcover'}))`),hv&&`<button class="mi" onclick="park()">Set this video aside</button>`,`<button class="mi" onclick="lockNoVideo([S.sel])" title="Keep this song without a video: everything skips it from now on">No video wanted</button>`])}
@@ -129,7 +142,7 @@ ${g('Files',[snd&&b('trim','Trim the video',`start('trim',S.sel,()=>api('/api/ac
 function facts(s){const f=s.facts||{},res=f.resolution;
  const pr=S.pring&&S.pring[s.name];
  const row=(k,v)=>v==null||v===''?'':`<dt>${k}</dt><dd>${v}</dd>`;
- return `<dl class="facts3">${row('Delay',f.video_start_time==null?'<span class="muted">not set</span>':`<span class="mono">${esc(f.video_start_time)} ms</span>`)}
+ return `<div class="adv"><dl class="facts3">${row('Delay',f.video_start_time==null?'<span class="muted">not set</span>':`<span class="mono">${esc(f.video_start_time)} ms</span>`)}
 ${s.has_video?row('Recording',fpPill(s)):''}
 ${row('Video',`<span class="mono">${res?`${res.w}×${res.h} · ${res.fps} fps · ${mmss(res.dur)}`:(s.has_video?'?':'none')}</span>`)}
 </dl>
@@ -137,7 +150,7 @@ ${row('Video',`<span class="mono">${res?`${res.w}×${res.h} · ${res.fps} fps ·
 <div>song.ini delay</div><div class="mono">${esc(f.video_start_time??'not set')} ms</div>
 <div>Video from</div><div style="font-size:12.5px;word-break:break-word">${f.source?esc(f.source).replace(/(https?:\/\/\S+)/,'<a href="$1" target="_blank">$1</a>').replace(/\n/g,'<br>'):'<span class="muted">unknown</span>'}</div>
 ${f.markers&&f.markers.length?`<div>Markers</div><div>${f.markers.map(esc).join(', ')}${s.stale_marker?' <span class="badge b-refused" title="The current video.mp4 has an audio track, so it is checked as usual. Finish removes the sound and writes a fresh marker.">stale stripped marker</span>':''}</div>`:''}
-${s.has_video?`<div>Compared with</div><div style="font-size:12.5px">${s.sync_audio?`<b>${esc(s.sync_audio)}</b> <span class="kv">(this song has no song or vocals file)</span>`:'<span class="muted">the sound of the song itself</span>'}</div>`:''}</div></details>`}
+${s.has_video?`<div>Compared with</div><div style="font-size:12.5px">${s.sync_audio?`<b>${esc(s.sync_audio)}</b> <span class="kv">(this song has no song or vocals file)</span>`:'<span class="muted">the sound of the song itself</span>'}</div>`:''}</div></details></div>`}
 // the delay curve at the page's own width (a copy of app.js curveSVG with W as a parameter, so its text stays its size)
 function curve3(c,s,W){W=W||900;if(!c||!c.dense||!c.dense.rows)return `<div class="muted" style="font-size:13px">Press Sync or Check to see how well it lines up.</div>`;
 const rows=c.dense.rows,H=170,L=46,R=10,T=12,B=26;const len=c.dense.song_len_s||Math.max(...rows.map(r=>r[0]))+10;
@@ -174,23 +187,25 @@ async function renderPanel(keep,vt){const p=$('#panel');if(!p)return;window.__lu
  if(s.locked){p.innerHTML=`<div class="ph">${coverHtml(s,56)}<div class="pt"><h1>${esc(s.title)}</h1><div class="muted">${esc(s.artist)}</div></div></div>`+lockedPanel(s);return}
  if(window.gaPre)gaPre();
  p.innerHTML=`<div class="ph">${coverHtml(s,56)}<div class="pt"><h1 title="${esc(s.title)}">${esc(s.title)}</h1><div class="muted">${esc(s.artist)}</div>${lenLine(s)}</div>
-<div class="pa">${snd?abtn('sync',c?'Sync again':'Sync','sm',s.name,`start('sync',S.sel,()=>api('/api/sync',{name:S.sel}))`)+abtn('verify',c?'Check again':'Check','sm',s.name,`start('verify',S.sel,()=>api('/api/verify',{name:S.sel}))`):''}<button class="btn sm" onclick="S.showPick=S.sel;renderPanel().then(()=>$('#pick')?.scrollIntoView({behavior:'smooth'}))">${s.has_video?'Pick another video':'Find a video'}</button>${moreMenu(s)}<button class="btn sm ghost" title="Close this song" onclick="S.sel=null;go('work')">✕</button></div></div>
+<div class="pa">${snd?abtn('sync',c?'Sync again':'Sync','sm'+(s.bucket==='needs'&&!s.stuck&&!s.ear_note?' adv':''),s.name,`start('sync',S.sel,()=>api('/api/sync',{name:S.sel}))`)+abtn('verify',c?'Check again':'Check','sm adv',s.name,`start('verify',S.sel,()=>api('/api/verify',{name:S.sel}))`):''}<button class="btn sm" onclick="S.showPick=S.sel;renderPanel().then(()=>$('#pick')?.scrollIntoView({behavior:'smooth'}))">${s.has_video?'Pick another video':'Find a video'}</button>${moreMenu(s)}<label class="advsw" title="Shows charts, numbers, anchors, logs and more tools"><input type="checkbox" ${S.adv?'checked':''} onchange="setAdv(this.checked)"> Advanced</label><button class="btn sm ghost" title="Close this song" onclick="S.sel=null;go('work')">✕</button></div></div>
+${stepBar(s)}
 ${done?`<div class="infobox" style="font-size:13px"><b>Finished</b>${s.done.at?' '+ago(s.done.at):''}. ${s.con?(s.con.present?`Move <span class="mono">${esc(s.con.file)}</span> and <span class="mono">${esc(s.con.video_name)}</span> together to your YARG songs folder.${s.con.multi?' Wait until the other songs of this CON are finished too.':''}`:'The CON was moved away. Cleanup can remove what is left of it here.'):`Move this song's folder to your game's songs folder when you like.`}${s.audio_stripped?" The video has no sound any more, so it can't be checked or repaired again: pick another video to start over.":''}</div>`:''}
 <div class="sgrid"><div class="sleft">${s.has_video?`${vid}
-<div class="row-btns">${abtn('ab',`Preview 25 s${S.at!=null?' at '+mmss(S.at):''}`,(s.bucket==='needs'||s.bucket==='done'?'':'primary ')+'sm',s.name,`preview('ab')`)}${abtn('fullsong','Full song','sm',s.name,`preview('fullsong')`)}<button class="btn sm" onclick="pickTime()">Choose where…</button></div>
+<div class="row-btns">${abtn('ab',`Preview 25 s${S.at!=null?' at '+mmss(S.at):''}`,(s.bucket==='needs'||s.bucket==='done'||s.bucket==='ear'&&s.stuck&&(s.stuck.listen||[]).length?'':'primary ')+'sm',s.name,`preview('ab')`)}${abtn('fullsong','Full song','sm',s.name,`preview('fullsong')`)}<button class="btn sm adv" onclick="pickTime()">Choose where…</button></div>
 <div class="kv" style="margin-top:8px">You hear the song, not the video's own sound. Watch the singer's lips and the drummer's hands: do they match?</div>
-<div class="row-btns">${mixSwitch(s.mix)}${s.has_backup?viewSwitch(s.view):''}</div>`:clipHtml(s)}</div>
+<div id="matchBox">${matchBox(s)}</div>
+<div class="row-btns adv">${mixSwitch(s.mix)}${s.has_backup?viewSwitch(s.view):''}</div>`:clipHtml(s)}</div>
 <div class="sright">${sideHtml(s,c)}</div></div>
 ${lastActs(s)}
-${s.has_video?linesUp(s,c)+(window.gaFpStrips?gaFpStrips(s):''):''}
 ${showPick?pickCard(s):''}
+<div class="adv">${s.has_video?linesUp(s,c)+(window.gaFpStrips?gaFpStrips(s):''):''}
 ${snd?'<div class="sec" id="anchorSec"><h3>Anchors</h3><div class="kv">Loading…</div></div>':''}
 <details class="sec dsec" ${S.openSteps?'open':''} ontoggle="S.openSteps=this.open"><summary><h3>Sync steps</h3></summary><div id="steps"></div></details>
 <details class="sec dsec" ${S.showLog?'open':''} ontoggle="S.showLog=this.open;if(this.open)panelLog()"><summary><h3>Log</h3></summary><pre class="log" id="plog">loading…</pre></details>
 <details class="sec dsec" ${S.openHist?'open':''} ontoggle="S.openHist=this.open"><summary><h3>History and undo</h3><span class="kv">${pl(bk.length,'backup')}${(s.leftovers||[]).length?' · an undone version is kept':''}</span></summary><div class="hist">${bk.map(b=>`<div><span>${esc(b.kind)}</span><span class="mono muted">${esc(b.name)} · ${ago(b.mtime)}</span>${/video\.(parked|rejected)/.test(b.name)&&!s.has_video?`<button class="btn sm" onclick="unpark('${esc(b.name)}')">Bring back</button>`:''}</div>`).join('')||'<span class="muted">No backups: nothing has been changed yet.</span>'}
 ${(s.history||[]).slice(-8).reverse().map(h=>`<div><span>${esc(h.job)}</span><span class="mono muted" title="${esc(h.last)}">${esc(h.status)} · ${ago(h.at)}</span></div>`).join('')}</div>
 ${(s.leftovers||[]).length?`<div class="infobox" style="margin-top:8px;font-size:13px">Undo kept the undone version: <span class="mono">${s.leftovers.map(esc).join(', ')}</span>. <button class="btn sm" onclick="delLeft()">Move it to the Recycle Bin</button></div>`:''}
-<div class="row-btns">${abtn('undo','Undo last change','sm',s.name,`undo()`)}</div></details>`;
+<div class="row-btns">${abtn('undo','Undo last change','sm',s.name,`undo()`)}</div></details></div>`;
  if(!undoable)$$('#panel button[data-act="undo"]').forEach(b=>b.setAttribute('data-off',''));
  liveSteps();liveButtons();if(S.showLog)panelLog();if(window.gaPanel)gaPanel(s);if(window.gaPanel2)gaPanel2(s);drawWave(s);
  if($('#anchorSec'))loadAnchors();if(keep)p.scrollTop=keep;const nv=p.querySelector('video');if(nv&&vt&&nv.src===vt[0]){nv.currentTime=vt[1];if(!vt[2])nv.play().catch(()=>{})}
@@ -198,7 +213,7 @@ ${(s.leftovers||[]).length?`<div class="infobox" style="margin-top:8px;font-size
 document.addEventListener('click',e=>{for(const d of $$('details.more[open]'))if(!d.contains(e.target)||e.target.closest('.mi'))d.open=false});
 
 // ---- the bottom job bar: only while something runs
-function runbar(){const r=S.jobs.find(j=>j.status==='running');const q=S.jobs.filter(j=>j.status==='queued').length;const el=$('#runbar');
+function runbar(){liveBar();const r=S.jobs.find(j=>j.status==='running');const q=S.jobs.filter(j=>j.status==='queued').length;const el=$('#runbar');
  $('#jobtxt').textContent=r||q?`Jobs: ${r?1:0} running · ${q} waiting`:'Jobs';$('#jobchip').classList.toggle('live',!!r);
  document.body.classList.toggle('running',!!r);
  if(!r){el.hidden=true;return}el.hidden=false;const si=stepInfo(r);const rem=remaining(r);const tot=elapsed(r)+(rem||0);const pct=tot?Math.min(100,100*elapsed(r)/tot):0;
@@ -213,7 +228,7 @@ function runbar(){const r=S.jobs.find(j=>j.status==='running');const q=S.jobs.fi
 if(typeof aeBuild==='function'&&!window.__ae3){window.__ae3=1;const _b=aeBuild;
  aeBuild=function(){_b.apply(this,arguments);const o=$('#aeOv');if(!o)return;o.classList.add('ae3');const rows=o.querySelectorAll('#aeBody>.row-btns');const pv=$('#aePvBar');
   if(rows[1]&&pv&&pv!==rows[1]){pv.classList.add('aepv3');rows[1].insertBefore(pv,rows[1].firstChild?rows[1].querySelector('span[style*="flex:1"]'):null)}
-  const T=$('#aeTabs');if(T){T.classList.add('ae3cols');const v=T.querySelector('[data-tab="voc"]');if(v)T.insertBefore(v,T.firstChild)}aeTab(AE.tab)};
+  const T=$('#aeTabs');if(T){T.classList.add('ae3cols');const v=T.querySelector('[data-tab="voc"]');if(v)T.insertBefore(v,T.firstChild)}aeTab(AE.tab);aeLook()};
  const _t=aeTab;aeTab=function(k){_t(k);const T=$('#aeTabs');if(!T||!T.classList.contains('ae3cols'))return;const right=k==='sug'?'sug':(AE.tabR||'anc');if(k!=='voc')AE.tabR=k;
   for(const d of T.querySelectorAll(':scope>[data-tab]'))d.style.display=d.dataset.tab==='voc'||d.dataset.tab===right?'':'none';
   for(const t of ['anc','voc','sug']){const b=$('#aeTab_'+t);if(b)b.classList.toggle('primary',t==='voc'||t===right)}

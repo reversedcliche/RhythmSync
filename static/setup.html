@@ -7,6 +7,7 @@
 <style>
 main{max-width:760px;margin:28px auto;padding:0 20px 60px}
 .f{margin:18px 0}.f label{display:block;font-weight:600;margin-bottom:3px}.f input,.f select{width:100%;margin-top:6px}
+.br{display:flex;gap:8px;margin-top:6px}.f .br input{margin-top:0;flex:1;min-width:0}.br .btn{flex:none}
 .t{display:flex;gap:10px;padding:7px 0;border-top:1px solid var(--line)}.t:first-of-type{border-top:0}
 .t .m{flex:none;width:18px;font-weight:700}.t .n{overflow-wrap:anywhere}
 #msg{margin-top:14px;min-height:22px}
@@ -19,15 +20,15 @@ summary{cursor:pointer;font-weight:600}
 <p class="muted" id="intro"></p>
 <form id="form">
 <div class="card">
-<div class="f"><label for="working">Working folder</label><span class="muted">Where you put copies of the songs you want to work on. RhythmSync changes the songs in it, so don't choose your game's own songs folder. A new folder is made for you.</span><input id="working" autocomplete="off"></div>
+<div class="f"><label for="working">Working folder</label><span class="muted">Where you put copies of the songs you want to work on. RhythmSync changes the songs in it, so don't choose your game's own songs folder. A new folder is made for you.</span><span class="br"><input id="working" autocomplete="off"><button type="button" class="btn" data-pick="working" data-kind="folder">Browse…</button></span></div>
 <div class="f"><label for="game">Your game</label><span class="muted">Sets the video type below. Both games can use the same synced songs.</span><select id="game"><option value="all">Clone Hero, or both</option><option value="yarg">YARG only</option></select></div>
 <div class="f"><label for="video_type">Video type</label><span class="muted">The kind of video file RhythmSync makes. Not sure? Leave it as it is.</span><select id="video_type"><option value="h264">H.264: plays in both games, biggest files</option><option value="h265">H.265: smaller files, may not play in Clone Hero</option><option value="av1">AV1: smallest files, may not play in Clone Hero</option></select></div>
 </div>
 <div class="card" style="margin-top:16px"><h2>Programs</h2><span class="muted">Free programs that RhythmSync uses. If one is missing, you can install it here.</span><div id="tools" style="margin-top:10px"></div></div>
 <details class="card" style="margin-top:16px"><summary>Optional program locations</summary>
-<div class="f"><label for="audacity_exe">Audacity</label><span class="muted">Only if Audacity isn't found by itself.</span><input id="audacity_exe" autocomplete="off" placeholder="C:\Program Files\Audacity\Audacity.exe"></div>
-<div class="f"><label for="separation_python">Separation Python</label><span class="muted">Filled in by setup_separation.bat. Choose your own python.exe if you made that environment yourself.</span><input id="separation_python" autocomplete="off"></div>
-<div class="f"><label for="art_cache">Album art cache folder</label><span class="muted">For the albumart command: finished backgrounds are shared between songs of one album.</span><input id="art_cache" autocomplete="off"></div>
+<div class="f"><label for="audacity_exe">Audacity</label><span class="muted">Only if Audacity isn't found by itself.</span><span class="br"><input id="audacity_exe" autocomplete="off" placeholder="C:\Program Files\Audacity\Audacity.exe"><button type="button" class="btn" data-pick="audacity_exe" data-kind="file">Browse…</button></span></div>
+<div class="f"><label for="separation_python">Separation Python</label><span class="muted">Filled in by setup_separation.bat. Choose your own python.exe if you made that environment yourself.</span><span class="br"><input id="separation_python" autocomplete="off"><button type="button" class="btn" data-pick="separation_python" data-kind="file">Browse…</button></span></div>
+<div class="f"><label for="art_cache">Album art cache folder</label><span class="muted">For the albumart command: finished backgrounds are shared between songs of one album.</span><span class="br"><input id="art_cache" autocomplete="off"><button type="button" class="btn" data-pick="art_cache" data-kind="folder">Browse…</button></span></div>
 </details>
 <div id="msg" role="status"></div>
 <button class="btn primary" id="save">Save</button>
@@ -62,6 +63,10 @@ async function load(){const r=await (await fetch('/api/setup')).json();
  $('save').textContent=r.first?'Save and start':'Save';$('cfg').textContent=r.config;
  for(const k of F)$(k).value=r.values[k]||(k==='game'?'all':k==='video_type'?'h264':'');
  return r}
+for(const b of document.querySelectorAll('[data-pick]'))b.onclick=async()=>{b.disabled=true;msg('');
+ try{const r=await fetch('/api/pick',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:b.dataset.kind,start:$(b.dataset.pick).value})});
+  const j=await r.json();if(!r.ok)throw new Error(j.error||'Browse did not work');if(j.paths.length)$(b.dataset.pick).value=j.paths[0]}
+ catch(x){msg(x.message,true)}finally{b.disabled=false}};
 $('game').addEventListener('change',()=>{$('video_type').value=$('game').value==='yarg'?'av1':'h264'});
 $('form').addEventListener('submit',async e=>{e.preventDefault();$('save').disabled=true;msg('Saving…');
  try{const r=await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(F.map(k=>[k,$(k).value])))});

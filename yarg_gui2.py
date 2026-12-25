@@ -40,6 +40,7 @@ import gui2_rules as rules   # noqa: E402
 import gui2_audio as au   # noqa: E402
 import con_support as cs   # noqa: E402  (Rock Band CONs)
 import gui2_setup   # noqa: E402
+import gui2_add   # noqa: E402  (Browse, dropped songs, noticing new songs)
 import yarg_config as cfg   # noqa: E402
 
 TOOL = HERE / "yarg_sync.py"
@@ -60,7 +61,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.3.0"
+GUI_VERSION = "3.4.0"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -990,6 +991,25 @@ class App:
         if not os.environ.get("YARG_NO_GPU_WORKER"):          # 2.21.0: a worker left from an older GUI
             threading.Thread(target=gpu_worker_quit, daemon=True).start()
         threading.Thread(target=self._bgprep_loop, daemon=True).start()
+        self.watch = gui2_add.Watch(self.working, self.state.data.get("known_songs"), self._songs_changed)
+        self.adder = gui2_add.Adder(self.working, self.watch.kick.set)
+        self.watch.each = self.adder.tidy
+        self.watch.start()
+
+    def _songs_changed(self, new, names):
+        """The Working folder has other songs than before. New ones with a video are synced when that is switched on."""
+        if self.state.data.get("known_songs") != names:
+            self.state.data["known_songs"] = names
+            self.state.save()
+        if self.setting("auto_sync") is not True:
+            return
+        for n in new:
+            try:
+                i = song_info(self, n)
+                if i["has_video"] and i["bucket"] == "needs" and not i.get("ear_note") and not i.get("alt_video"):
+                    self.queue_sync(n)
+            except (OSError, ValueError) as e:
+                print(f"{n} could not be synced by itself: {e}")
 
     def features(self):
         """Which optional parts are set up, so the page hides what is not there."""
@@ -2235,7 +2255,7 @@ class App:
             try:
                 with open(p, "rb") as fh:
                     fh.read(1)
-            except OSError:                              # still being copied: looked at again on the next Refresh
+            except OSError:                              # still being copied: looked at again when it is complete
                 continue
             seen[p.name] = sig
             if not cs.is_con(p):
@@ -2335,7 +2355,7 @@ class App:
         cons = self.state.data.get("cons") or {}
         if (cons.get(con["file"]) or {}).get("sig") != cs.con_signature(src):
             row["ok"] = False
-            row["notes"].append(f"the CON {con['file']} changed since it was read: press Refresh in All songs first")
+            row["notes"].append(f"the CON {con['file']} changed since it was read: it is being read again, so wait a moment")
             return
         first = [p.name for p in cs.videos_that_win(self.working, con["file"], con["short"], con["video_name"])]
         if first:
@@ -4265,7 +4285,7 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         if u.path == "/api/app" and _local(self):
             busy = sum(j.status in ("queued", "running") for j in list(app.jobs.items)) if app else 0
-            return self.send_json({"home": str(HERE), "busy": busy + gui2_setup.installing(), "requests": Handler.requests})
+            return self.send_json({"home": str(HERE), "busy": busy + gui2_setup.installing() + bool(app and app.adder.now), "requests": Handler.requests})
         Handler.requests += 1
         if u.path == "/setup" or (app is None and u.path in ("/", "/index.html")):
             return self.send_file(STATIC / "setup.html", STATIC_TYPES[".html"])
@@ -4327,7 +4347,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"jobs": app.jobs.snapshot(), "now": time.time(), "clips": app.clips.status(),
                                 "bg": app.bg.status(), "queue": app.jobs.summary(),
                                 "bgprep": dict(app.bgprep, on=app.setting("bg_prep") is not False),
-                                "features": app.features()})
+                                "features": app.features(), "songs_v": app.watch.version,
+                                "adding": app.adder.status(), "auto_sync": app.setting("auto_sync") is True})
             elif u.path == "/api/job":
                 j = app.jobs.get(int(q.get("id", 0)))
                 self.send_json(j.to_dict(log=True) if j else {"error": "job not found"}, 200 if j else 404)
@@ -4447,13 +4468,36 @@ class Handler(BaseHTTPRequestHandler):
         except (ConnectionError, OSError):
             pass
 
+    def drop_file(self, app, u):
+        Handler.requests += 1
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            app.adder.drop_file(q.get("id"), q.get("path"), self.rfile, n, float(q.get("t") or 0) / 1000)
+            return self.send_json({"ok": True})
+        except ValueError as e:
+            return self.send_json({"error": str(e)}, 400)
+        except OSError as e:
+            return self.send_json({"error": f"the file could not be written: {e.strerror or e}"}, 500)
+
     def do_POST(self):
         u = urlparse(self.path)
         app = self.app
         if not _local(self):
             return self.send_json({"error": "request not from this machine"}, 403)
+        if u.path == "/api/drop-file" and app is not None:   # a dropped file: its bytes are the whole request
+            return self.drop_file(app, u)
         b = self.body()
         Handler.requests += 1
+        if u.path == "/api/pick":                            # the Browse buttons, also on the first start
+            kinds = {"folder": "Choose a folder", "folders": "Choose song folders, or a folder of songs",
+                     "files": "Choose Rock Band CONs", "file": "Choose a program"}
+            try:
+                if b.get("kind") not in kinds:
+                    raise ValueError("unknown kind")
+                return self.send_json({"paths": gui2_add.pick(b["kind"], kinds[b["kind"]], str(b.get("start") or ""))})
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
         if u.path == "/api/install-tool":
             try:
                 gui2_setup.install(b.get("tool"))
@@ -4549,6 +4593,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"queued": [app.jobs.add(j).id]})
             elif u.path == "/api/stop":
                 self.send_json({"ok": app.jobs.stop(int(b.get("id", 0)))})
+            elif u.path == "/api/add":
+                self.send_json(app.adder.add([str(p) for p in b.get("paths") or []], b.get("sure") is True))
+            elif u.path == "/api/add-stop":
+                app.adder.stop = True
+                self.send_json({"ok": True})
+            elif u.path == "/api/drop-begin":
+                self.send_json(app.adder.drop_begin([str(n) for n in b.get("names") or []], int(b.get("bytes") or 0)))
+            elif u.path == "/api/drop-end":
+                self.send_json(app.adder.drop_end(str(b.get("id")), b.get("cancel") is True))
             elif u.path == "/api/open-folder":
                 f = app.folder(name) if name else app.working
                 os.startfile(str(f)) if os.name == "nt" else subprocess.Popen(["xdg-open", str(f)])
@@ -4572,6 +4625,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"ok": True})
                 if (b.get("mix") in ("vocals", "full") or b.get("view") in ("current", "ab")
                         or isinstance(b.get("bg_previews"), bool)
+                        or isinstance(b.get("auto_sync"), bool)
                         or isinstance(b.get("bg_prep"), bool)) and len(b) == 1:
                     s.update(b)                     # the preview switches only
                     app.state.save()

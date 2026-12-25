@@ -9,7 +9,7 @@
 
 Lines up background music videos with the songs in your [Clone Hero](https://clonehero.net) or [YARG](https://yarg.in) library. It measures the delay between the video's own sound and the song, writes it to `song.ini`, checks the result across the whole song, and repairs videos that run at another speed or have scenes added or cut.
 
-Everything happens in one folder, the **Working folder**. You copy songs into it, sync them there, and move them to your game when they are done.
+Everything happens in one folder, the **Working folder**. RhythmSync copies the songs you add into it, you sync them there, and you move them to your game when they are done.
 
 This is an unofficial fan project, not affiliated with Clone Hero, YARG or their developers.
 
@@ -20,7 +20,7 @@ This is an unofficial fan project, not affiliated with Clone Hero, YARG or their
 - **Sync:** finds the delay, sets `video_start_time`, and gives a verdict: Excellent, Good, Fair, Poor or Unverified. If the result is below Good, it tries to repair the video and keeps the repair only if it helped.
 - **Preview:** a short clip or the full song with the video at its delay, so you can judge by eye and ear.
 - **Find videos:** searches YouTube for songs with no video and ranks the results. You choose which one to download.
-- **Anchor editor:** for difficult videos. You mark spots where the video matches the song, and the video is repaired around them.
+- **Anchor editor:** for difficult videos. You mark spots where the video matches the song, and the video is repaired around them. It opens with only play, drag and set anchor; **More tools** adds the rest.
 - **Finish:** trims the video, removes its sound and clears the leftovers, right in the song's own folder. You choose which of the three to do.
 
 It reads song folders that have a `song.ini` and separate audio files (`.ogg`, `.opus`, `.mp3`, `.wav`). It also reads [Rock Band CONs](#rock-band-cons-yarg-only). Other packed songs, such as `.sng` files, are not supported.
@@ -58,12 +58,16 @@ Close the window when you are done. Jobs that are still running are finished fir
 
 ## Sync a song
 
-1. Copy the song's folder into the Working folder, then press **Refresh** in **All songs**.
+1. Press **Add songs** and choose song folders, or drop them on the window. You can also copy them into the Working folder yourself: they show up in the list on their own.
 2. If it has no video, **Find a video** searches YouTube and you pick one.
 3. **Sync** works out when the video has to start, and checks the whole song.
 4. **Preview 25 s** or **Full song** lets you check it yourself. You hear the song, not the video's own sound, so watch the singer's lips and the drummer's hands. Songs that Sync isn't sure about wait under **Listen**.
 5. **Finish** trims the video, removes its sound and cleans up.
 6. Move the song's folder to your game's songs folder, replacing the old one, and rescan songs in the game.
+
+The bar at the top of a song's page shows which step it is at. The page starts with only the main steps. Tick **Advanced** to see the charts, delays, anchors, logs and more tools.
+
+**Sync new songs** in the menu is off at first. When it is on, songs you add that already have a video are synced by themselves.
 
 ## Clone Hero and YARG
 
@@ -81,7 +85,7 @@ In Clone Hero, turn on **Song Videos** in the settings. The Clone Hero setting f
 
 YARG plays a CON as it is, but it can't read a video delay for one. RhythmSync builds the delay into the video instead.
 
-1. Copy the CON into the Working folder and press **Refresh**. Each song in it appears in the list with a **CON** mark.
+1. Add the CON with **Add songs**, or drop it on the window. Each song in it appears in the list with a **CON** mark.
 2. Find a video, sync it and check it, like any other song.
 3. **Finish** makes a video beside the CON, with the delay built in and no sound. A CON with one song gets `<CON file name>.mp4`. In a pack, each song's video is named after its short name.
 4. Move the CON and its videos together to your YARG songs folder and rescan. **Cleanup** can then remove the work folders RhythmSync made for its songs (they are hidden in Explorer).

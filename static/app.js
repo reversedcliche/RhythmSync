@@ -20,7 +20,8 @@ const LA_BAD=/refus|not repaired|not used|fail|undone|worse|stuck|your ear|did n
 function lastActs(s){const H=(s.history||[]).filter(h=>LA_MAIN.test(h.job||''));if(!H.length)return'';const top=H[H.length-1];const rows=[top];
  for(const re of [/^Sync/i,/^Repair with anchors/i]){const x=[...H].reverse().find(h=>re.test(h.job));if(x&&!rows.includes(x))rows.push(x)}
  const res=h=>{const t=(h.last||'').trim();const bad=h.status==='failed'||h.status==='stopped'||LA_BAD.test(t);return `<span style="color:${bad?'var(--bad)':'var(--ok)'}">${esc(h.status==='done'?(t||'done'):h.status+(t?': '+t:''))}</span>`};
- return `<div class="kv" style="margin:6px 0;line-height:1.6">${rows.map((h,i)=>`${i?'<span class="muted">Earlier</span>':'<b>Last action</b>'} <b>${esc(h.job)}</b>: ${res(h)} <span class="mono muted">· ${when(h.at)}</span>`).join('<br>')}</div>`}
+ const tb=top.status==='failed'||top.status==='stopped'||LA_BAD.test(top.last||'');
+ return `<div class="kv${tb?'':' adv'}" style="margin:6px 0;line-height:1.6">${rows.map((h,i)=>`${i?'<span class="muted">Earlier</span>':'<b>Last action</b>'} <b>${esc(h.job)}</b>: ${res(h)} <span class="mono muted">· ${when(h.at)}</span>`).join('<br>')}</div>`}
 // 2.17.0: Why unverified: every Poor / Unverified song in Working with the reason in plain words
 const WHY_K={take:'Different recording',speed:'Different speed',refused:'Sync could not set a delay',beat:'Maybe one beat off',few:'Too little to measure',anchored:'Lined up by hand',noaudio:'No sound in the video',stuck:'Other',misses:"Doesn't line up"};
 async function renderWhy(){let r;try{r=await api('/api/why')}catch(e){$('#main').innerHTML=`<div class="card">${esc(e.message)}</div>`;return}
@@ -111,7 +112,7 @@ function onFinished(j){// result highlight + click-to-jump toast
  const txt=`<b>${esc(j.label)}</b>${j.song?' · '+esc(j.song):''}<br>${ok?'':'<span style="color:var(--bad)">'+esc(j.status)+'</span> '}${esc(j.summary||j.last||'')}`;
  if(j.song&&!(S.view==='work'&&S.sel===j.song))toast(txt,{click:()=>{S.sel=j.song;go('work',j.song)},bad:!ok});else toast(txt,{bad:!ok})}
 let lastSig='';
-async function pollJobs(){let r;try{r=await api('/api/jobs')}catch(e){return}S.jobs=r.jobs;S.now=r.now;S.clipStatus=r.clips;S.bg=r.bg;S.queue=r.queue;drawBg();S.bgprep=r.bgprep;S.feat=r.features||{};document.body.classList.toggle('no-sep',!S.feat.sep);drawPrep();pringTick();if(window.gaJobs)gaJobs(S.jobs,r.now);
+async function pollJobs(){let r;try{r=await api('/api/jobs')}catch(e){return}S.jobs=r.jobs;S.now=r.now;S.clipStatus=r.clips;S.bg=r.bg;S.queue=r.queue;drawBg();S.bgprep=r.bgprep;S.feat=r.features||{};document.body.classList.toggle('no-sep',!S.feat.sep);drawPrep();pringTick();if(window.gaJobs)gaJobs(S.jobs,r.now);if(window.addTick)addTick(r);
  for(const j of S.jobs){const p=S.prevStatus[j.id];if(p&&p!==j.status&&(j.status==='done'||j.status==='failed'||j.status==='stopped'))onFinished(j);S.prevStatus[j.id]=j.status}
  runbar();liveButtons();liveRows();liveSteps();liveTray();
  const sig=S.jobs.map(j=>j.id+j.status).join();if(sig!==lastSig){const first=!lastSig;lastSig=sig;if(!first)refreshView()}}
@@ -121,12 +122,12 @@ setInterval(pollJobs,1000);setInterval(()=>{trayLog();if(S.showLog)panelLog()},2
 // ---------------------------------------------------------------- home
 // the one thing to do next, for the Overview's main button
 function homeNext(n,c){const b=(l,f)=>`<button class="btn primary" onclick="${f}">${l}</button>`;
- if(!n)return['<b>Start here:</b> open the Working folder, copy song folders into it, then come back and press Refresh.',b('Open the folder','openFolder()')];
+ if(!n)return['<b>Start here:</b> add a few songs. You can also drop song folders on this window.',b('Add songs','addSongs()')];
  if(c.novideo)return[`<b>Next:</b> ${pl(c.novideo,'song')} without a video.`,b('Find a video',"S.filter='novideo';go('work')")];
  if(c.needs)return[`<b>Next:</b> ${pl(c.needs,'song')} to sync.`,b('Sync',"S.filter='needs';go('work')")];
  if(c.ear)return[`<b>Next:</b> ${pl(c.ear,'song')} the check wasn't sure about. Watch a few seconds and decide.`,b('Listen',"go('listen')")];
  if(c.ready)return[`<b>Next:</b> ${pl(c.ready,'song')} in sync and ready to finish.`,b('Finish',"S.finNames=null;go('finish')")];
- return["<b>All done.</b> Move the finished songs to your game's songs folder, or add more here.",b('Open the folder','openFolder()')]}
+ return["<b>All done.</b> Move the finished songs to your game's songs folder, or add more here.",b('Add songs','addSongs()')]}
 async function renderHome(){const h=await api('/api/home');if(S.view!=='home')return;const c=h.counts||{},t=Math.max(1,h.songs);
 const nx=homeNext(h.songs,c);const seg=(n,col)=>n?`<div style="width:${100*n/t}%;background:${col}"></div>`:'';
 $('#main').innerHTML=`<div class="homegrid">
@@ -135,11 +136,11 @@ $('#main').innerHTML=`<div class="homegrid">
 <div class="bar">${seg(c.novideo,'var(--info)')}${seg(c.needs,'var(--accent)')}${seg(c.ear,'var(--warn)')}${seg(c.ready,'var(--ok)')}${seg(c.done,'#4fc4b5')}</div>
 <div class="legend"><span><i style="background:var(--info)"></i>Find a video <b class="mono">${c.novideo||0}</b></span><span><i style="background:var(--accent)"></i>Sync <b class="mono">${c.needs||0}</b></span><span><i style="background:var(--warn)"></i>Listen <b class="mono">${c.ear||0}</b></span><span><i style="background:var(--ok)"></i>Finish <b class="mono">${c.ready||0}</b></span><span><i style="background:#4fc4b5"></i>Finished <b class="mono">${c.done||0}</b></span></div>
 <div style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:13px">Video type</b><span class="seg" role="group" aria-label="Video type">${VT.map(([k,l])=>`<button class="${h.video_type===k?'on':''}" aria-pressed="${h.video_type===k}" onclick="setVideoType('${k}')">${l}</button>`).join('')}</span><span class="kv">For new downloads and repairs: ${VT.find(x=>x[0]===h.video_type)[2]}.</span></div>
-<div class="nextup" style="margin-top:18px"><div style="margin-bottom:10px;font-size:14.5px">${nx[0]}</div><div class="row-btns">${nx[1]}${h.songs?`<button class="btn" onclick="S.filter='all';go('work')">All songs</button><button class="btn" onclick="openFolder()">Open the folder</button>`:`<button class="btn" onclick="S.filter='all';go('work');refreshWork()">Refresh</button>`}</div></div>
+<div class="nextup" style="margin-top:18px"><div style="margin-bottom:10px;font-size:14.5px">${nx[0]}</div><div class="row-btns">${nx[1]}${h.songs?`<button class="btn" onclick="S.filter='all';go('work')">All songs</button>${nx[1].includes('addSongs')?'':'<button class="btn" onclick="addSongs()">Add songs</button>'}`:''}<button class="btn" onclick="openFolder()">Open the folder</button></div></div>
 ${h.cleanup.n?`<div class="infobox" style="margin-top:16px;font-size:13px">Leftovers: <b>${gb(h.cleanup.bytes)}</b> in ${pl(h.cleanup.n,'item')} (backups and previews) can be cleared, ${gb(h.cleanup.safe_bytes)} of it without losing Undo. <a href="#cleanup">Open cleanup</a></div>`:''}
 ${(h.summaries||[]).length?`<div class="sec"><h3>Recent reports</h3>${h.summaries.slice().reverse().map(s=>`<div class="kv" style="padding:3px 0">${sumTitle(s)} · ${sumLine(s)} <a href="#summaries">details</a></div>`).join('')}</div>`:''}</div>
 <div class="card"><h2>How it works</h2><ol class="howto">
-<li><b>Add songs.</b> Copy song folders or Rock Band CONs into the Working folder, then press Refresh in All songs. Use copies: RhythmSync changes them.</li>
+<li><b>Add songs.</b> Press Add songs, or drop song folders or Rock Band CONs on this window. RhythmSync works on copies, so your originals stay as they are.</li>
 <li><b>Find a video</b> for the songs that have none. It searches YouTube and you pick one.</li>
 <li><b>Sync.</b> It works out when the video has to start and checks the whole song.</li>
 <li><b>Listen</b> to the ones it isn't sure about, and say if they look right.</li>
@@ -154,7 +155,6 @@ function countsTxt(c){const n={ready:'ready to finish',needs:'to sync',ear:'to l
 // ---------------------------------------------------------------- working folder
 const FILTERS=[['all','All songs'],['novideo','Find a video'],['needs','Sync'],['ear','Listen'],['ready','Finish'],['done','Finished'],['found','Videos to choose from'],['locked','No video wanted']];
 function inFilter(s,f){if(f==='all')return true;if(f==='found')return s.bucket==='novideo'&&s.found&&s.found.n>0;return s.bucket===f}
-async function refreshWork(){await renderWork();toast(`The Working folder has ${pl(S.songs.length,'song')}`)}
 function tickRow(e,cb){const n=cb.dataset.tk,i=S.shown.indexOf(n);
  if(e.shiftKey&&S.lastTick!=null&&S.shown[S.lastTick]!==undefined){const [a,b]=[Math.min(i,S.lastTick),Math.max(i,S.lastTick)];S.shown.slice(a,b+1).forEach(x=>cb.checked?S.tick.add(x):S.tick.delete(x))}
  else cb.checked?S.tick.add(n):S.tick.delete(n);
@@ -288,8 +288,9 @@ function drawListen(){const q=S.lq||[];const done=S.lqDone||{};
 function listenSummary(){const d=Object.values(S.lqDone||{});if(!d.length)return'';const c=k=>d.filter(x=>x===k).length;return `<div class="infobox" style="margin-top:12px;font-size:13px">This session: ${c('sounds good')} matched, ${d.filter(x=>x.startsWith('needs')).length} off, ${c('skipped')} skipped.</div>`}
 function lqNext(){const q=S.lq||[];S.lqs=0;S.lqFull=null;const nxt=q.findIndex((x,i)=>i>S.lqi&&!S.lqDone[x.name]);S.lqi=nxt<0?q.findIndex(x=>!S.lqDone[x.name]):nxt;if(S.lqi<0){S.lqi=0;toast('That was the last song.');loadListen(false);return}drawListen()}
 async function lqGood(){const s=S.lq[S.lqi];if(!s)return;await api('/api/ear',{name:s.name,value:true});S.lqDone[s.name]='sounds good';if(window.gaLq)gaLq(true);toast(esc(s.title)+' is ready to finish');lqNext()}
-async function lqBad(){const s=S.lq[S.lqi];if(!s)return;S._reason='late';S._rtext='';const v=await modal(`<h2>What is wrong with ${esc(s.title)}?</h2><p class="muted">The song goes back to Sync with your answer, and its page says what to try.</p><div class="row-btns">${[['early','the video is early'],['late','the video is late'],['drifts','it drifts apart'],['wrong video','wrong video'],['other','something else']].map(([r,l])=>`<label class="spot"><input type="radio" name="rs" value="${r}" ${r==='late'?'checked':''} onchange="S._reason=this.value"> ${l}</label>`).join('')}</div><input style="width:100%;margin-top:10px" placeholder="note (optional)" oninput="S._rtext=this.value">`,[{label:'Cancel',value:0},{label:'Save',value:1,cls:'primary'}]);
- if(!v)return;await api('/api/ear-note',{name:s.name,reason:S._reason,text:S._rtext});S.lqDone[s.name]='needs work: '+S._reason;if(window.gaLq)gaLq(false);lqNext()}
+async function askOff(s){S._reason='late';S._rtext='';const v=await modal(`<h2>What is wrong with ${esc(s.title)}?</h2><p class="muted">The song goes back to Sync with your answer, and its page says what to try.</p><div class="row-btns">${[['early','the video is early'],['late','the video is late'],['drifts','it drifts apart'],['wrong video','wrong video'],['other','something else']].map(([r,l])=>`<label class="spot"><input type="radio" name="rs" value="${r}" ${r==='late'?'checked':''} onchange="S._reason=this.value"> ${l}</label>`).join('')}</div><input style="width:100%;margin-top:10px" placeholder="note (optional)" oninput="S._rtext=this.value">`,[{label:'Cancel',value:0},{label:'Save',value:1,cls:'primary'}]);
+ if(!v)return false;await api('/api/ear-note',{name:s.name,reason:S._reason,text:S._rtext});return true}
+async function lqBad(){const s=S.lq[S.lqi];if(!s||!await askOff(s))return;S.lqDone[s.name]='needs work: '+S._reason;if(window.gaLq)gaLq(false);lqNext()}
 function lqSkip(){const s=S.lq[S.lqi];if(s)S.lqDone[s.name]='skipped';lqNext()}
 async function fullSong(){const s=S.lq[S.lqi];S.lqFull=s.name;drawListen();if(!s.full_ready){await api('/api/action',{name:s.name,action:'fullsong'});pollJobs();waitFull(s.name)}}
 function waitFull(n){// the full-song job's clip is kept as q_full.mp4; drawListen shows it once the listen data says it is ready
