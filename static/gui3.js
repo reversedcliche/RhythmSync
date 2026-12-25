@@ -106,7 +106,7 @@ async function songOff(){const s=S.song;if(!s)return;try{if(await askOff(s))rend
 function recAction(s){if(s.bucket==='done')return `<button class="btn primary big" onclick="openFolder(${s.con?'':'S.sel'})">${s.con?(s.con.present?'Open the CON\'s folder':'Open the Working folder'):'Open its folder'}</button>`;if(s.stuck||s.ear_note)return'';
  if(!s.has_video)return s.found&&s.found.n?`<button class="btn primary big" onclick="findVideo()">Choose a video</button>`:abtn('search','Find a video','primary big',s.name,'findVideo()');
  if(s.bucket==='needs')return abtn('sync','Sync','primary big',s.name,`start('sync',S.sel,()=>api('/api/sync',{name:S.sel}))`)+'<div class="kv" style="margin-top:6px">Works out when the video has to start, and checks the whole song. This takes a minute or so.</div>';
- if(s.bucket==='ear')return '<div class="kv">Watch the preview, then press It matches or It\'s off under it.</div>';
+ if(s.bucket==='ear')return '<div class="kv">Watch the preview, then press It matches or It\'s off under it.</div>'+(!s.audio_stripped&&/^(Poor|Fair)$/.test(s.verdict)?'<button class="btn sm" style="margin-top:8px" onclick="aeOpen(S.sel)">Line it up by hand</button>':'');
  if(s.bucket==='ready')return `<button class="btn primary big" onclick="S.finNames=[S.sel];go('finish')">Finish…</button><div class="kv" style="margin-top:6px">It is in sync. Watch the preview if you like, then trim it, remove the video's sound and clean up.</div>`;
  return ''}
 function verdictBlock(s,c){const [vt,vc]=verdictTxt(s);const w=c&&!s.stale&&c.windows?String(c.windows).split('/'):null;

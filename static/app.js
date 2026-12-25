@@ -217,9 +217,10 @@ function recBox(s){
   const ed=p=>`<button class="btn ${p?'primary ':''}sm" onclick="aeOpen(S.sel)">Line it up by hand</button>`,snd=s.has_video&&!s.audio_stripped;
   const look=(st.listen||[]).length?`<button class="btn primary sm" onclick="S.at=${st.listen[0]};start('ab',S.sel,()=>api('/api/action',{name:S.sel,action:'ab',at:${st.listen[0]}}))">Preview at ${mmss(st.listen[0])}</button>`:'';
   const fixb=!snd?'':/^Same recording/.test(st.reason)?abtn('repair','Repair','sm',s.name,`start('repair',S.sel,()=>api('/api/action',{name:S.sel,action:'repair'}))`):/^Another performance/.test(st.reason)?abtn('repair-chords','Repair by chords','sm',s.name,`start('repair-chords',S.sel,()=>api('/api/action',{name:S.sel,action:'repair-chords'}))`):'';
-  let act=st.action==='pick-video'?`<button class="btn primary sm" onclick="findVideo()">Pick another video</button>`:look+fixb+(snd&&(st.action==='ask'||fixb||!look)?ed(!look):'');
+  let act=st.action==='pick-video'?`<button class="btn primary sm" onclick="findVideo()">Pick another video</button>`+(snd?ed(false):''):look+fixb+(snd?ed(!look):'');
+  const tip=st.action==='pick-video'&&snd?'Pick another video. If it is the right video with another recording or edit of the song, line it up by hand instead.':st.suggestion;
   if(s.no_delay&&s.measured_ms!=null)act+=abtn('forceapply',`Use measured delay (${s.measured_ms>=0?'+':''}${(s.measured_ms/1000).toFixed(2)} s)`,'sm',s.name,`forceApply()`);
-  return `<div class="sec"><h3>What to do</h3><div class="rec" style="border-color:${col}"><div class="cv">${esc(st.reason)}</div><div style="font-size:13px">${esc(st.detail)}</div><div style="font-size:13px;margin-top:4px">${esc(st.suggestion)}</div>${act?`<div class="row-btns">${act}</div>`:''}</div></div>`}
+  return `<div class="sec"><h3>What to do</h3><div class="rec" style="border-color:${col}"><div class="cv">${esc(st.reason)}</div><div style="font-size:13px">${esc(st.detail)}</div><div style="font-size:13px;margin-top:4px">${esc(tip)}</div>${act?`<div class="row-btns">${act}</div>`:''}</div></div>`}
  return ''}
 // Find a video / Pick another video: shows the results, and searches YouTube at once when there are none yet
 const searching=n=>S.pending[n+'|search']==='sending'||S.jobs.some(j=>j.song===n&&j.act==='search'&&(j.status==='queued'||j.status==='running'));
