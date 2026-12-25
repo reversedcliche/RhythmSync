@@ -853,7 +853,7 @@ def _chords_side(d):
 
 def _chords_side_of(res):
     """the same from one of Sync's own checks"""
-    vf = (res or {}).get("verify") or {}
+    vf = (res or {}).get("verify") or (res or {}).get("verify_full") or {}
     w = list(sco.windows_of(vf.get("windows")) or (0, 0))
     return {"landed": w[0], "counted": w[1], "verdict": vf.get("verdict"), "miss_ms": vf.get("miss_ms"),
             "rows": [[r[0], r[1], 0, bool(r[3])] for r in (vf.get("windows_detail") or [])][:400],
@@ -1983,7 +1983,7 @@ class App:
             res = check()
             m0 = (best.get("verify") or {}).get("miss_ms")
             m1 = ((res or {}).get("verify") or {}).get("miss_ms")
-            if res and score(res) >= score(best) and m1 is not None and (m0 is None or m1 < m0):
+            if res and not stopped() and score(res) >= score(best) and m1 is not None and (m0 is None or m1 < m0):
                 st_["tune"] = {"prev_ms": ini0, "new_ms": new, "ms": ts["ms"], "at": int(time.time()), "sig": video_sig(f)}
                 msg = f"Fine-tuned the delay by {ts['ms']:+.0f} ms"
                 log(f"{msg}: {vtxt(best)} -> {vtxt(res)}. Keeping it.")

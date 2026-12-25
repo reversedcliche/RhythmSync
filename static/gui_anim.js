@@ -27,6 +27,7 @@ function head(t,status,c){txt(t,12,22,C.ink,'700 14px '+FB);if(status)pillC(stat
 function wave(P,x0,x1,tAt,cy,h,col){if(!P||!P.p)return;const p=P.p,r=P.rate;for(let x=Math.max(0,Math.floor(x0));x<Math.min(W,x1);x+=3){const a=tAt(x),b=tAt(x+3);if(a==null||b==null)continue;
   let i0=Math.floor(Math.min(a,b)*r),i1=Math.ceil(Math.max(a,b)*r);if(i1<=i0)i1=i0+1;let m=0;for(let i=Math.max(0,i0);i<Math.min(p.length,i1);i++)if(p[i]>m)m=p[i];
   const q=Math.max(.7,m/255*h);g.fillStyle=typeof col==='function'?col(x,a):col;g.fillRect(x,cy-q,2,q*2)}}
+function fit(list,maxW,f){g.font=f;for(const s of list)if(g.measureText(s).width<=maxW)return s;return list[list.length-1]}
 function lane(y,h,label){g.fillStyle=C.lane;g.fillRect(0,y,W,h);if(label)txt(label,8,y+14,'#c9d1dc','11px '+FB)}
 
 // ---- peaks: fetched once per song and file (the server caches them; it builds them in the background)
@@ -171,7 +172,7 @@ function flip(s,t){const d=s.d,L=s.len||Math.max(...d.now.concat(d.was).map(r=>r
   if(b0!==b1&&k>0&&k<1)alpha(Math.sin(Math.PI*k)*.6,()=>box(x,base-h-pop-2,bw,h+4,3,'#fff'))}
  const done=t>a+2;txt(`${done?okN:okW} of ${done?d.now.length:d.was.length}`,14,base+30,C.ink,'500 22px '+FM);txt('checks line up',14,base+44,C.dim,'11px '+FB);
  const up=seg(t,a+2.1,.4);if(up)alpha(up,()=>{const same=d.was.length===d.now.length,diff=same?okN-okW:Math.round((fn-fw)*100),s2=diff===0||tone==='same'&&!same&&Math.abs(diff)<2?'no change':`${diff>0?'+':'−'}${Math.abs(diff)}${same?'':' points'}`;
-  txt(s2,W-36,base+30-6*(1-out(up)),tone==='up'?C.green:tone==='down'?C.red:C.dim,'500 22px '+FM,'right');txt(`was ${okW} of ${d.was.length} (${(d.swas||{}).label||'not checked'})`,W-36,base+44,C.dim,'11px '+FB,'right')});
+  txt(s2,W-36,base+30-6*(1-out(up)),tone==='up'?C.green:tone==='down'?C.red:C.dim,'500 22px '+FM,'right');txt(fit([`was ${okW} of ${d.was.length} (${(d.swas||{}).label||'not checked'})`,`was ${okW} of ${d.was.length}`],W*.5,'11px '+FB),W-36,base+44,C.dim,'11px '+FB,'right')});
  return false}
 // ---- 2.24.0 Download: the thumbnail sharpens with yt-dlp's real percent
 function thumbOf(s){if(s.im!==undefined)return s.im;s.im=null;const d=s.d;let id=null;const c=(S.song&&S.song.name===s.song&&S.song.candidates)||[];
@@ -208,7 +209,7 @@ function fixScene(s,t){const f=s.d,pts=(f.points||[]).slice().sort((a,b)=>a[0]-b
  const mid=f.offset_ms!=null?f.offset_ms/1000:(pts.length?pts.reduce((a,p)=>a+p[1],0)/pts.length:0),dev=pts.map(p=>p[1]-mid),mx=Math.max(.001,...dev.map(Math.abs));
  const spread=W*.07/mx;     // seconds of drift -> pixels: exaggerated so it shows, the labels carry the real numbers
  const pct=pass?Math.abs(+pass.speed_pct||0):Math.abs(+f.speed_pct||0),dir=(pass&&pass.direction)||f.direction;
- const st=failed?(f.status==='nothing'?'Nothing to fix':'Not fixed'):good?'Fixed':enc>=1?'Video written':enc>0?`Retiming ${Math.round(enc*100)}%`:pass?'Retiming':'Measuring';
+ const stop=!failed&&!good&&ended&&s.status!=='done';const st=stop?'Stopped':failed?(f.status==='nothing'?'Nothing to fix':'Not fixed'):good?'Fixed':enc>=1?'Video written':enc>0?`Retiming ${Math.round(enc*100)}%`:pass?'Retiming':'Measuring';
  head('Fix speed',st,failed?C.warn:good?C.green:C.amber);lane(y0,h,'Song');g.fillStyle='#181922';g.fillRect(0,y1,W,h);
  const PS=peaks(s.song,'song'),PV=peaks(s.song,'video');wave(PS,0,W,x=>x/W*L,y0+h/2+5,18,C.teal);
  // the video lane: drawn stretched by the drift (its end sits off by the drift) and eased back to straight by the fix
@@ -228,8 +229,10 @@ function fixScene(s,t){const f=s.d,pts=(f.points||[]).slice().sort((a,b)=>a[0]-b
  if(pass)chips.push([`${pct.toFixed(2)}% ${dir==='slower'?'faster':'slower'}`,`the video was ${pct.toFixed(2)}% ${dir||'off'}`,C.warn]);
  if(good){const res=Math.abs(+f.residual_ms||0);chips.push([`${(drift-res).toFixed(0)} ms removed`,res>0?`${res.toFixed(0)} ms left`:'none left',C.green]);
   chips.push([`Delay ${f.new_ms>=0?'+':'−'}${Math.abs(f.new_ms).toFixed(0)} ms`,'written to song.ini',C.teal])}
- const cw=Math.min(170,(W-20)/Math.max(1,chips.length)-8);chips.forEach((c,i)=>{const q=seg(t,.3+i*.25,.35);if(!q)return;alpha(q,()=>{const x=10+i*(cw+8),y=y1+h+10;box(x,y,cw,40,8,'#1b1e28',c[2]);txt(c[0],x+9,y+17,c[2],'600 13px '+FB);txt(c[1],x+9,y+33,C.dim,'11px '+FB)})});
- if(failed)txt(f.why?('Not lined up: '+f.why):'Not lined up',10,y1+h+68,C.warn,'12px '+FB);
+ const cw=Math.min(170,(W-46)/Math.max(1,chips.length)-8);chips.forEach((c,i)=>{const q=seg(t,.3+i*.25,.35);if(!q)return;alpha(q,()=>{const x=10+i*(cw+8),y=y1+h+10;box(x,y,cw,40,8,'#1b1e28',c[2]);g.save();rr(x,y,cw,40,8);g.clip();txt(c[0],x+9,y+17,c[2],'600 13px '+FB);txt(fit([c[1],c[1].replace(/^the video was /,'was ').replace(/^over the song /,'')],cw-14,'11px '+FB),x+9,y+33,C.dim,'11px '+FB);g.restore()})});
+ if(failed){const x0=10+chips.length*(cw+8)+4,mw=W-x0-36,w0=f.status==='nothing'?(f.why?'Nothing to fix: '+f.why:'Nothing to fix'):f.why?'Not lined up: '+f.why:'Not lined up';g.font='12px '+FB;
+  const words=w0.split(' '),lines=[''];for(const w of words){const t2=(lines[lines.length-1]+' '+w).trim();if(g.measureText(t2).width>mw&&lines[lines.length-1])lines.push(w);else lines[lines.length-1]=t2}
+  lines.slice(0,3).forEach((l,i)=>txt(i===2&&lines.length>3?l+'…':l,x0,y1+h+22+i*15,C.warn,'12px '+FB))}
  return !!pass&&t<(s.passT||0)+2.6}
 
 // ---- 3.2.0 Repair by chords: why the second try (the first repair's real check: its sections, the ones that still
@@ -240,18 +243,18 @@ function tag(s,x,y){g.font='11px '+FB;const w=g.measureText(s).width;box(x-4,y-1
 function chordsScene(s,t){const c=s.d,f=c.first||{},rows=(f.rows||[]).slice().sort((a,b)=>a[0]-b[0]),m=c.match,res=c.stage==='result';
  const L=(m&&m.song_len)||s.len||Math.max(60,...rows.map(r=>r[0]+10)),X=u=>10+u/L*(W-20);
  const miss=(f.counted||0)-(f.landed||0),kept=c.kept;
- const st=res?(kept==='chords'?'Chord repair kept':kept==='first'?'First repair kept':'Neither helped'):c.stage==='second'?'Checking the chord repair':m?'Repairing by chords':'Matching chords';
+ const stop=!res&&s.status&&s.status!=='running'&&s.status!=='done';const st=stop?'Stopped':res?(kept==='chords'?'Chord repair kept':kept==='first'?'First repair kept':'Neither helped'):c.stage==='second'?'Checking the chord repair':m?'Repairing by chords':'Matching chords';
  head('Repair by chords',st,res?(kept==='chords'?C.green:C.warn):C.amber);
  // part 1: why
  const y=34,h=34,k1=seg(t,.15,1.2);g.fillStyle=C.lane;g.fillRect(0,y,W,h);const lab1=c.repaired===false?'Before (the first repair changed nothing)':'After the first repair';
  rows.forEach((r,i)=>{const p=seg(t,.15+r[0]/L*1.2,.3);if(p<=0)return;const bad=!r[3],x=X(r[0]),bh=(bad?h-6:8)*back(p);g.fillStyle=bad?C.red:C.green;alpha(bad?1:.55,()=>g.fillRect(x-1.5,y+h-bh,3,bh))});
  tag(lab1,8,y+13);if(!rows.length)txt('(no sections could be checked)',W/2,y+h/2+5,C.dim,'12px '+FB,'center');
- const sc=f.score;alpha(seg(t,1.3,.4),()=>{txt(`${f.landed||0} of ${f.counted||0}`,W-150,y+h+18,C.ink,'500 15px '+FM,'right');if(sc&&sc.kind==='stars')drawStars(sc,W-80,y+h+13,12);else drawScore(sc,W-80,y+h+13,120)});
- alpha(seg(t,1.5,.5),()=>txt(f.counted?`The first repair still misses ${miss} of ${f.counted} sections: now matching by chords.`:"The first repair couldn't be checked: now matching by chords.",10,y+h+18,C.ink,'12px '+FB));
+ const sc=f.score;alpha(seg(t,1.3,.4),()=>{const lbl=`${f.landed||0} of ${f.counted||0}`;g.font='500 13px '+FM;const lw=g.measureText(lbl).width;box(W-lw-104,y+2,lw+98,18,5,'rgba(20,22,30,.85)');txt(lbl,W-92,y+15,C.ink,'500 13px '+FM,'right');if(sc&&sc.kind==='stars')drawStars(sc,W-46,y+11,10);else drawScore(sc,W-46,y+11,80)});
+ alpha(seg(t,1.5,.5),()=>txt(fit(f.counted?[`The first repair still misses ${miss} of ${f.counted} sections, so it's now matching by chords instead.`,`Still ${miss} of ${f.counted} sections off after the first repair: now matching by chords.`,`${miss} of ${f.counted} still off: trying chords.`]:["The first repair couldn't be checked, so it's now matching by chords instead.","First repair not checkable: trying chords."],W-20,'12px '+FB),10,y+h+18,C.ink,'12px '+FB));
  // part 2: the chord match, or part 3: the result
  const y2=y+h+34,lh=30,t2=1.9;
  if(!res){lane(y2,lh);g.fillStyle='#181922';g.fillRect(0,y2+lh+36,W,lh);
-  if(!m){tag('Song (harmony)',8,y2+13);tag('Video (harmony)',8,y2+lh+49);const pu=.5+.5*Math.sin(t*4);alpha(.4+.4*pu,()=>txt('Comparing the song\'s and the video\'s harmonies (chords) to see where each part of the song is in the video…',W/2,y2+lh+23,C.dim,'12px '+FB,'center'))}
+  if(!m){tag('Song (harmony)',8,y2+13);tag('Video (harmony)',8,y2+lh+49);const pu=.5+.5*Math.sin(t*4);alpha(.4+.4*pu,()=>txt(fit(['Comparing the song\'s and the video\'s harmonies (chords) to see where each part of the song is in the video…','Comparing the song\'s and the video\'s harmonies (chords)…','Comparing harmonies…'],W-40,'12px '+FB),W/2,y2+lh+23,C.dim,'12px '+FB,'center'))}
   else{const pts=(m.pts||[]).slice().sort((a,b)=>a[0]-b[0]),VL=m.video_len||L,XV=u=>10+u/Math.max(L,VL)*(W-20),XS=u=>10+u/Math.max(L,VL)*(W-20);
    pts.forEach((p,i)=>{const q=seg(t,t2+i/Math.max(1,pts.length)*1.2,.35);if(q<=0)return;const x=XS(p[0]),vx=XV(p[0]+p[1]),col=p[3]?C.green:'#4a5060';
     g.strokeStyle=col;g.lineWidth=p[3]?1.6:1;alpha(q*(p[3]?.9:.6),()=>{g.beginPath();g.moveTo(x,y2+lh);g.bezierCurveTo(x,y2+lh+16,vx,y2+lh+20,mix(x,vx,q),y2+lh+36);g.stroke()});
@@ -270,7 +273,7 @@ function chordsScene(s,t){const c=s.d,f=c.first||{},rows=(f.rows||[]).slice().so
   const line=kept==='chords'?'Matching by chords lined up more of the song, so that result was kept.':
    kept==='first'?(sb?'The chord repair was not better, so the first repair was kept.':'The chord repair did not give a usable result, so the first repair was kept.'):
    (sb?'The chord repair was not better either, so the video was put back as it was.':'The chord repair did not give a usable result either, so the video was put back as it was.');
-  alpha(seg(t,1,.4),()=>txt(line,10,y2+112,kept==='chords'?C.green:C.warn,'12px '+FB));if(kept==='chords')ring(W*.75,y2+44,seg(t,.9,.9),C.green,90)}
+  alpha(seg(t,1,.4),()=>txt(fit([line,kept==='chords'?'Chords lined up more: kept.':kept==='first'?'Chords not better: first repair kept.':'Neither helped: video put back.'],W-44,'12px '+FB),10,y2+112,kept==='chords'?C.green:C.warn,'12px '+FB));if(kept==='chords')ring(W*.75,y2+44,seg(t,.9,.9),C.green,90)}
  return !res&&!m}
 const SCENES={verify,sync,repair,flip,dl,fix:fixScene,chords:chordsScene};
 
