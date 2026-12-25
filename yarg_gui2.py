@@ -62,7 +62,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.5.1"
+GUI_VERSION = "3.5.2"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -431,6 +431,7 @@ def song_info(app, name, full=False):
     if full:
         info["folder"] = str(folder)
         info["sig"] = sig
+        info["tried"] = sorted(tried(folder, st)) if has_video else []
         info["facts"] = {
             "video_start_time": sig["ini"], "resolution": resolution(folder),
             "source": (folder / "video_source.txt").read_text(encoding="utf-8", errors="replace").strip()
@@ -488,6 +489,27 @@ def _found(st, folder=None, title="", artist=""):
     top = r[0] if r else {}
     return {"n": len(r), "top": (top.get("title") or "")[:90], "dur": top.get("duration"),
             "at": s.get("searched_at"), "error": st.get("search_error")}
+
+
+def tried_steps(steps):
+    """Which repairs a Sync's steps ran: any of "repair", "chords", "fix"."""
+    out = set()
+    for s in steps or []:
+        t = str(s.get("step", "")).lower()
+        out |= {"chords"} if "chords" in t else {"fix"} if t.startswith("fix") else {"repair"} if t.startswith("repair") else set()
+    return out
+
+
+def tried(folder, st):
+    """Repairs that already ran on this download, by Sync or by a click, so the advice doesn't name them again.
+    Another video starts fresh."""
+    now, src = video_sig(folder)["video"], _file_sig(anchor_source(folder))
+    t, sy, out = st.get("tried") or {}, st.get("sync") or {}, set()
+    if t and (t.get("source") == src or t.get("video") in (src, now)):
+        out |= set(t.get("did", []))
+    if now and (sy.get("sig") or {}).get("video") == now:
+        out |= tried_steps(sy.get("steps"))
+    return out
 
 
 def classify(info):
@@ -1175,6 +1197,15 @@ class App:
             if job.status == "done":
                 self.learn(p.get("tkind"), p["secs"], job.song)
 
+    def note_tried(self, name, did):
+        """Remembers which repairs ran on this download (see tried())."""
+        f, st = self.working / name, self.state.song(name)
+        if not (f / "video.mp4").is_file():
+            return
+        have = tried(f, st) | set(did)
+        if have:
+            st["tried"] = {"source": _file_sig(anchor_source(f)), "video": video_sig(f)["video"], "did": sorted(have)}
+
     # ---- after a job
     def job_finished(self, job):
         name = job.song
@@ -1242,9 +1273,17 @@ class App:
             job.meta["summary"] = rules.fp_line(job.result)
         if job.kind == "tool" and job.meta.get("command") == "restore" and job.status == "done":
             self.note_leftovers(name, job.lines)
+        if job.kind == "sync" and job.status in ("done", "stopped"):
+            self.note_tried(name, tried_steps((st.get("sync") or {}).get("steps"))
+                            if (st.get("sync") or {}).get("at", 0) >= int(job.started or 0) else set())
         if job.kind == "tool":
             cmd = job.meta.get("command")
             args = job.meta.get("args") or []
+            if cmd in CHANGING and job.status != "stopped":
+                did = {"chords"} if "--chords" in args else {cmd} & {"repair", "fix"}
+                if cmd == "repair" and any("trying the chord method" in ln for ln in job.lines):
+                    did.add("chords")           # Repair goes on to the chord method by itself
+                self.note_tried(name, did)
             if job.status == "done" and cmd in CHANGING:
                 self.queue_check(name)
             if cmd == "video-search" and "--report" in args:
