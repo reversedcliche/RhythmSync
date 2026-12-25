@@ -41,6 +41,7 @@ import gui2_audio as au   # noqa: E402
 import con_support as cs   # noqa: E402  (Rock Band CONs)
 import gui2_setup   # noqa: E402
 import gui2_add   # noqa: E402  (Browse, dropped songs, noticing new songs)
+import gui2_update   # noqa: E402
 import yarg_config as cfg   # noqa: E402
 
 TOOL = HERE / "yarg_sync.py"
@@ -61,7 +62,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.4.1"
+GUI_VERSION = "3.5.0"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -845,7 +846,17 @@ class Jobs:
         self.lock = threading.Lock()
         self.cv = threading.Condition(self.lock)
         self.items = []
+        self.held = False            # an update is about to replace the program: nothing new starts
         threading.Thread(target=self._worker, daemon=True).start()
+
+    def hold(self, on):
+        """Stops new jobs from starting. False when one is running or waiting: then nothing changes."""
+        with self.cv:
+            if on and any(j.status in ("queued", "running") for j in self.items):
+                return False
+            self.held = on
+            self.cv.notify()
+            return True
 
     def add(self, job):
         with self.cv:
@@ -946,7 +957,7 @@ class Jobs:
             with self.cv:
                 while True:
                     order = self.order()
-                    job = order[0] if order else None
+                    job = order[0] if order and not self.held else None
                     if job:
                         job.status = "running"
                         job.started = time.time()
@@ -4237,8 +4248,28 @@ STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=
                 ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml", ".ico": "image/x-icon"}
 
 
+def busy_count():
+    """Work that must not be cut off: jobs, songs being added, programs being installed."""
+    app = Handler.app
+    return (sum(j.status in ("queued", "running") for j in list(app.jobs.items)) if app else 0) + \
+        gui2_setup.installing() + bool(app and app.adder.now)
+
+
+def hold_jobs(on):
+    """For an update: False when something is still running."""
+    app = Handler.app
+    if app and not app.jobs.hold(on):
+        return False
+    if on and busy_count():
+        if app:
+            app.jobs.hold(False)
+        return False
+    return True
+
+
 class Handler(BaseHTTPRequestHandler):
     app = None
+    updater = None
     requests = 0             # rhythmsync_app.py stops the server when no page asks for anything any more
 
     def log_message(self, *a):
@@ -4284,8 +4315,7 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         app = self.app
         if u.path == "/api/app" and _local(self):
-            busy = sum(j.status in ("queued", "running") for j in list(app.jobs.items)) if app else 0
-            return self.send_json({"home": str(HERE), "busy": busy + gui2_setup.installing() + bool(app and app.adder.now), "requests": Handler.requests})
+            return self.send_json({"home": str(HERE), "busy": busy_count(), "requests": Handler.requests})
         Handler.requests += 1
         if u.path == "/setup" or (app is None and u.path in ("/", "/index.html")):
             return self.send_file(STATIC / "setup.html", STATIC_TYPES[".html"])
@@ -4303,6 +4333,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "request not from this machine"}, 403)
         if u.path == "/api/setup":
             return self.send_json(gui2_setup.status(app))
+        if u.path == "/api/update":
+            return self.send_json(self.updater.status())
         if app is None:
             return self.send_json({"error": "choose your folder on the setup page first"}, 409)
         try:
@@ -4348,7 +4380,8 @@ class Handler(BaseHTTPRequestHandler):
                                 "bg": app.bg.status(), "queue": app.jobs.summary(),
                                 "bgprep": dict(app.bgprep, on=app.setting("bg_prep") is not False),
                                 "features": app.features(), "songs_v": app.watch.version,
-                                "adding": app.adder.status(), "auto_sync": app.setting("auto_sync") is True})
+                                "adding": app.adder.status(), "auto_sync": app.setting("auto_sync") is True,
+                                "upd": self.updater.status()})
             elif u.path == "/api/job":
                 j = app.jobs.get(int(q.get("id", 0)))
                 self.send_json(j.to_dict(log=True) if j else {"error": "job not found"}, 200 if j else 404)
@@ -4502,6 +4535,16 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 gui2_setup.install(b.get("tool"))
                 return self.send_json({"ok": True})
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
+        if u.path == "/api/update":
+            do = {"check": self.updater.check, "update": self.updater.update, "later": self.updater.later,
+                  "stop": self.updater.stop}.get(b.get("do"))
+            try:
+                if do is None:
+                    raise ValueError("unknown action")
+                do()
+                return self.send_json(self.updater.status())
             except ValueError as e:
                 return self.send_json({"error": str(e)}, 400)
         if u.path == "/api/setup":
@@ -4877,6 +4920,7 @@ def main():
         globals()["STATIC"] = Path(a.static) if Path(a.static).is_absolute() else HERE / a.static
     if not TOOL.is_file():
         sys.exit(f"yarg_sync.py not found next to this file ({TOOL})")
+    Handler.updater = gui2_update.Updater(GUI_VERSION, a.port, hold_jobs)
     working = a.working or cfg.get("working")
     if working:
         start_app(working)
@@ -4886,6 +4930,7 @@ def main():
         srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     except OSError:
         sys.exit(f"Port {a.port} is in use, probably by {APP_NAME} itself. Close the other window, or add --port 8767.")
+    Handler.updater.start()
     url = f"http://127.0.0.1:{a.port}/"
     print(f"{BUILD}: {url}  " + (f"(Working folder: {working})" if Handler.app
                                  else "(first start: choose your folder on the page that opens)"))

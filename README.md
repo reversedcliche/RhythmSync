@@ -38,7 +38,11 @@ The **Overview** always shows what to do next.
 
 ![The setup page](docs/setup.jpg)
 
-Close the window when you are done. Jobs that are still running are finished first. To remove RhythmSync, use **Settings > Apps** in Windows. Your songs, backups and settings are kept.
+Close the window when you are done. Jobs that are still running are finished first.
+
+**Updates:** RhythmSync looks for a new version once a day and shows what's new. Press **Update** and it downloads the new version, closes, updates and opens again by itself. Nothing is downloaded before you press it, and a running job is finished first. You can switch the daily look off, or press **Check now**, under **Settings > Updates**. A copy that you run from the source shows a link to the download page instead.
+
+To remove RhythmSync, use **Settings > Apps** in Windows. Your songs, backups and settings are kept.
 
 ### Run it from the source instead
 
@@ -119,6 +123,7 @@ The tool works without any of these. Buttons that need a missing extra are hidde
 There is no account and no tracking. The tool contacts:
 
 - **YouTube**, when you search for or download a video.
+- **GitHub**, once a day, for the newest version number, and for the new version when you press Update. You can switch the daily look off under Settings.
 - **Apple's public iTunes search**, for album covers.
 - The download sites of ffmpeg, Deno, yt-dlp and the separation models, when you install or update them.
 

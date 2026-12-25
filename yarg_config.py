@@ -25,7 +25,8 @@ def path():
 
 
 # every setting is text; "" = not set (the feature that needs it stays off)
-KEYS = ("game", "video_type", "working", "art_cache", "audacity_exe", "separation_python", "separation_device", "models_dir")
+KEYS = ("game", "video_type", "working", "art_cache", "audacity_exe", "separation_python", "separation_device", "models_dir",
+        "update_check")
 
 
 def load():

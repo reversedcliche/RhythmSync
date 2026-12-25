@@ -122,6 +122,8 @@ def check(b):
         raise ValueError("choose your game")
     if v.get("video_type", "h264") not in cfg.VIDEO_TYPES:
         raise ValueError("choose a video type")
+    if v.get("update_check", "on") not in ("on", "off"):
+        raise ValueError("choose if RhythmSync looks for updates")
     if not v.get("working"):
         raise ValueError("Working folder: choose a folder")
     if not Path(v["working"]).is_absolute():

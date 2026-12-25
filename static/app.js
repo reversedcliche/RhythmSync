@@ -112,7 +112,7 @@ function onFinished(j){// result highlight + click-to-jump toast
  const txt=`<b>${esc(j.label)}</b>${j.song?' · '+esc(j.song):''}<br>${ok?'':'<span style="color:var(--bad)">'+esc(j.status)+'</span> '}${esc(j.summary||j.last||'')}`;
  if(j.song&&!(S.view==='work'&&S.sel===j.song))toast(txt,{click:()=>{S.sel=j.song;go('work',j.song)},bad:!ok});else toast(txt,{bad:!ok})}
 let lastSig='';
-async function pollJobs(){let r;try{r=await api('/api/jobs')}catch(e){return}S.jobs=r.jobs;S.now=r.now;S.clipStatus=r.clips;S.bg=r.bg;S.queue=r.queue;drawBg();S.bgprep=r.bgprep;S.feat=r.features||{};document.body.classList.toggle('no-sep',!S.feat.sep);drawPrep();pringTick();if(window.gaJobs)gaJobs(S.jobs,r.now);if(window.addTick)addTick(r);
+async function pollJobs(){let r;try{r=await api('/api/jobs')}catch(e){return}S.jobs=r.jobs;S.now=r.now;S.clipStatus=r.clips;S.bg=r.bg;S.queue=r.queue;drawBg();S.bgprep=r.bgprep;S.feat=r.features||{};document.body.classList.toggle('no-sep',!S.feat.sep);drawPrep();pringTick();if(window.gaJobs)gaJobs(S.jobs,r.now);if(window.addTick)addTick(r);if(window.updTick)updTick(r.upd);
  for(const j of S.jobs){const p=S.prevStatus[j.id];if(p&&p!==j.status&&(j.status==='done'||j.status==='failed'||j.status==='stopped'))onFinished(j);S.prevStatus[j.id]=j.status}
  runbar();liveButtons();liveRows();liveSteps();liveTray();
  const sig=S.jobs.map(j=>j.id+j.status).join();if(sig!==lastSig){const first=!lastSig;lastSig=sig;if(!first)refreshView()}}

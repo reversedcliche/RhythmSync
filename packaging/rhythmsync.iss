@@ -2,14 +2,19 @@
 #ifndef AppVersion
   #error Run packaging\build.ps1
 #endif
+; a test build has another name and id, so it never touches a real installation
+#ifndef AppName
+  #define AppName "RhythmSync"
+  #define AppGuid "7E0B3C52-6B0B-4B63-9D0E-5A1C6E0F2A41"
+#endif
 [Setup]
-AppId={{7E0B3C52-6B0B-4B63-9D0E-5A1C6E0F2A41}
-AppName=RhythmSync
+AppId={{{#AppGuid}}
+AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=reversedcliche
 AppPublisherURL=https://github.com/reversedcliche/RhythmSync
-DefaultDirName={localappdata}\Programs\RhythmSync
-DefaultGroupName=RhythmSync
+DefaultDirName={localappdata}\Programs\{#AppName}
+DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
@@ -40,12 +45,14 @@ Source: "..\dist\python\*"; DestDir: "{app}\python"; Flags: recursesubdirs ignor
 Source: "..\static\rhythmsync.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\RhythmSync"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app\rhythmsync_app.py"""; WorkingDir: "{app}\app"; IconFilename: "{app}\rhythmsync.ico"
+Name: "{group}\{#AppName}"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app\rhythmsync_app.py"""; WorkingDir: "{app}\app"; IconFilename: "{app}\rhythmsync.ico"
 Name: "{group}\Add vocal and drum separation (optional)"; Filename: "{app}\app\setup_separation.bat"; WorkingDir: "{app}\app"
-Name: "{autodesktop}\RhythmSync"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app\rhythmsync_app.py"""; WorkingDir: "{app}\app"; IconFilename: "{app}\rhythmsync.ico"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app\rhythmsync_app.py"""; WorkingDir: "{app}\app"; IconFilename: "{app}\rhythmsync.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app\rhythmsync_app.py"""; WorkingDir: "{app}\app"; Description: "Start RhythmSync"; Flags: postinstall nowait skipifsilent
+; an update started from the program itself (gui2_update.py): open again on the same port, for the window that is still open
+Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app\rhythmsync_app.py"" --updated --port {param:PORT|0}"; WorkingDir: "{app}\app"; Flags: nowait skipifnotsilent; Check: IsUpdate
 
 [UninstallDelete]
 ; what Python wrote while it ran; settings, songs and backups stay
@@ -53,13 +60,18 @@ Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\python"
 
 [Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
 // a running copy is closed first, or its files could not be replaced
 procedure StopRunning;
 var R: Integer;
 begin
   Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(''' +
-    ExpandConstant('{app}\python\') + ''', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"',
+    ExpandConstant('{app}\python\') + ''', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; Wait-Process -Id $_.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }"',
     '', SW_HIDE, ewWaitUntilTerminated, R);
 end;
 

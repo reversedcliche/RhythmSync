@@ -76,20 +76,34 @@ def open_window(url):
                              "--disable-sync", "--window-size=1500,950"])
 
 
+def option(name):
+    """The number after an option such as --port, or 0."""
+    a = sys.argv[1:]
+    v = a[a.index(name) + 1] if name in a[:-1] else ""
+    return int(v) if v.isdigit() else 0
+
+
 def fail(text):
     ctypes.windll.user32.MessageBoxW(None, text, APP_NAME, 0x10)
     sys.exit(1)
 
 
 def main():
-    show = "--no-window" not in sys.argv
+    updated = "--updated" in sys.argv        # started by the installer after an update: its window is still open
+    show = "--no-window" not in sys.argv and not updated
     for port in PORTS:
         d = ask(port) if not free(port) else None
         if d and Path(d["home"]) == HERE:            # already running: only a window
             if show:
                 open_window(f"http://127.0.0.1:{port}/")
             return
-    port = next((p for p in PORTS if free(p)), None)
+    port = option("--port") if updated and option("--port") in PORTS else None
+    for _ in range(20):                          # the window that is still open looks for it on the same port
+        if port is None or free(port):
+            break
+        time.sleep(0.5)
+    if port is None or not free(port):
+        port = next((p for p in PORTS if free(p)), None)
     if port is None:
         fail("RhythmSync could not find a free port. Restart Windows and try again.")
     data = cfg.data_dir()
@@ -112,6 +126,13 @@ def main():
     if srv.poll() is not None or not ask(port):
         fail(f"RhythmSync could not start. The reason is in:\n{log}")
     win = open_window(f"http://127.0.0.1:{port}/") if show else None
+    if updated:
+        for _ in range(15):
+            time.sleep(1)
+            if (ask(port) or {}).get("requests"):
+                break
+        else:                                    # that window was closed meanwhile
+            win = open_window(f"http://127.0.0.1:{port}/")
     idle, seen = 0, None
     while srv.poll() is None and idle < IDLE_TICKS:
         time.sleep(TICK)

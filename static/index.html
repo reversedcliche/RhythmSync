@@ -8,7 +8,7 @@
 <script>window.APP_NAME="{{APP_NAME}}"</script>
 </head><body class="g3">
 <nav id="nav" aria-label="Views">
-  <div class="brand" onclick="go('home')"><i></i><span>{{APP_NAME}}</span><span class="tag" id="vertag">3.4.1</span></div>
+  <div class="brand" onclick="go('home')"><i></i><span>{{APP_NAME}}</span><span class="tag" id="vertag">3.5.0</span></div>
   <div id="navlinks"></div>
   <div class="spacer"></div>
   <div class="nsw">
@@ -16,6 +16,7 @@
     <button class="sw chip" id="bgchip" onclick="toggleBg()"><span class="dot"></span><span id="bgtxt">Make previews ahead</span></button>
     <button class="sw chip" id="prepchip" onclick="togglePrep()"><span class="dot"></span><span id="preptxt">Prepare hard songs</span></button>
     <button class="sw chip" id="autochip" onclick="toggleAuto()"><span class="dot"></span><span id="autotxt">Sync new songs</span></button>
+    <button class="sw chip" id="updchip" onclick="updOpen()" hidden><span class="dot"></span><span id="updtxt"></span></button>
     <button class="sw chip" id="jobchip" onclick="toggleTray()"><span class="dot"></span><span id="jobtxt">Jobs</span></button>
   </div>
   <div id="crumbs" hidden></div>
@@ -26,8 +27,10 @@
 <div id="trayb"><div id="jlist"></div><div class="jright"><div class="jhead"><b id="jtitle">Select a job</b><span class="spacer"></span><button class="btn sm" id="jstop" onclick="stopJob(S.jsel)" disabled>Stop</button></div><pre id="jlog"></pre></div></div></div>
 <div id="modal" hidden><div class="mbox" id="mbox"></div></div>
 <div id="addbox" hidden></div>
+<div id="updbox" hidden></div>
+<div id="updover" hidden></div>
 <div id="dropover" hidden><div>Drop to add these songs<span>Song folders, a folder of songs, or Rock Band CONs. They are copied: the originals stay as they are.</span></div></div>
 <div id="toasts"></div>
 <script src="/static/app.js"></script><script src="/static/anchor_editor.js"></script><script src="/static/anchor_anim.js"></script><script src="/static/gui3.js"></script><script src="/static/gui_anim.js"></script>
-<script src="/static/gui_anim2.js"></script><script src="/static/add_songs.js"></script>
+<script src="/static/gui_anim2.js"></script><script src="/static/add_songs.js"></script><script src="/static/update.js"></script>
 </body></html>

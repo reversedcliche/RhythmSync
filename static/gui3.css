@@ -161,3 +161,12 @@ body.simple .adv{display:none!important}
 #aeOv .aerow{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
 #aeOv.aeS .aem,#aeOv:not(.aeS) .aes{display:none!important}
 #aeOv.aeS .ae3cols{display:block!important}#aeOv.aeS [data-tab="voc"],#aeOv.aeS [data-tab="sug"]{display:none!important}#aeOv.aeS [data-tab="anc"]{display:block!important}
+
+/* 3.5.0: updates */
+#updbox{position:fixed;right:20px;bottom:calc(var(--jb) + 16px);z-index:44;width:min(380px,90vw);background:var(--sel);border:1px solid var(--line2);border-radius:10px;padding:14px 16px;box-shadow:0 6px 24px rgba(0,0,0,.45)}
+.upnotes{margin-top:8px;max-height:180px;overflow:auto;white-space:pre-line;overflow-wrap:anywhere;font-size:13px}
+#updover{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:rgba(10,12,16,.92)}
+#updover>div{display:flex;flex-direction:column;gap:8px;text-align:center;padding:24px}#updover b{font-size:22px}#updover span{color:var(--muted)}
+#updbox[hidden],#updover[hidden]{display:none}
+#updbox .prog{display:block;height:6px;border-radius:3px;background:var(--line2);overflow:hidden}#updbox .prog i{display:block;height:100%;background:var(--accent)}
+body:has(#updbox:not([hidden])) #toasts{right:calc(min(380px,90vw) + 32px)}
