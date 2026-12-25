@@ -150,7 +150,6 @@ def strip_video_audio(folder):
             pass
         raise RuntimeError("ffmpeg could not strip the audio: " + (p.stderr or "")[-200:])
     new = tmp.stat().st_size
-    video.unlink()
     tmp.replace(video)
     (folder / MARKER).write_text(
         f"Audio removed by RhythmSync (Finish).\nOriginal video size: {orig} bytes; stripped size: {new} bytes; "

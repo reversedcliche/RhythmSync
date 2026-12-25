@@ -38,7 +38,7 @@ The **Overview** always shows what to do next.
 
 ![The setup page](docs/setup.jpg)
 
-Close the window when you are done. Jobs that are still running are finished first.
+Close the window when you are done: that stops everything. If jobs are still running it asks first, and a step that is cut off leaves the song as it was before that step.
 
 **Updates:** RhythmSync looks for a new version once a day and shows what's new. Press **Update** and it downloads the new version, closes, updates and opens again by itself. Nothing is downloaded before you press it, and a running job is finished first. You can switch the daily look off, or press **Check now**, under **Settings > Updates**. A copy that you run from the source shows a link to the download page instead.
 

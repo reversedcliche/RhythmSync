@@ -36,6 +36,7 @@ from urllib.parse import parse_qs, urlparse
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import gui2_moves as mv   # noqa: E402
+import gui2_safe as safe
 import gui2_rules as rules   # noqa: E402
 import gui2_audio as au   # noqa: E402
 import con_support as cs   # noqa: E402  (Rock Band CONs)
@@ -62,7 +63,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.5.2"
+GUI_VERSION = "3.6.0"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -667,7 +668,7 @@ class PreviewWatch:
             if self.why:
                 _kill_tree(self.proc)
                 break
-        if self.why:
+        if self.why or self.proc.returncode:             # also when it was stopped
             for _ in range(10):
                 try:
                     if self.tmp.exists():
@@ -802,7 +803,39 @@ def _dl_progress(job, line):
             pass
 
 
+CUT_HELPERS = {"hevc", "convertvideo", "anchorrepair", "anchoruse", "stripcover"}
+
+
+def _changes_song(argv_tail):
+    """The song folder this command changes, or None."""
+    a = [str(x) for x in argv_tail]
+    if a[1:2] == ["--helper"] and a[2] in CUT_HELPERS:
+        return a[3]
+    if a[:1] == [str(TOOL)] and a[1:2] == ["--folder"] and a[3] in CHANGING:
+        return a[2]
+    return None
+
+
 def run_sub(job, argv_tail):
+    """One step of a job. When it is stopped half way, the song is put back as it was before the step."""
+    if job.meta.get("stopped"):
+        return 1, None
+    f = _changes_song(argv_tail)
+    tok = safe.begin(f) if f else None
+    try:
+        rc, result = _run_sub(job, argv_tail)
+    except BaseException:
+        safe.rollback(tok)
+        raise
+    if tok is not None:
+        if not job.meta.get("stopped"):
+            safe.end(tok)
+        elif safe.rollback(tok):
+            job.lines.append("\nStopped: the song is as it was before this step.\n")
+    return rc, result
+
+
+def _run_sub(job, argv_tail):
     """Run python <argv_tail> for a job, streaming output into its log.
     Returns (returncode, helper RESULT_JSON or None). Stop kills it."""
     argv = [sys.executable, "-u"] + argv_tail
@@ -814,6 +847,8 @@ def run_sub(job, argv_tail):
     job.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, encoding="utf-8", errors="replace", cwd=str(HERE), env=env,
                                 creationflags=flags)
+    if job.meta.get("stopped"):                      # Stop came while it was starting
+        _kill_tree(job.proc)
     watch = None
     if job.meta.get("watch_preview"):
         watch = PreviewWatch(job.proc, job.meta["watch_folder"], job.meta.get("clip_s", 900),
@@ -879,6 +914,17 @@ class Jobs:
             self.held = on
             self.cv.notify()
             return True
+
+    def close(self):
+        """Nothing new starts, what waits is dropped and what runs is stopped."""
+        with self.cv:
+            self.held = True
+            for j in self.items:
+                if j.status == "queued":
+                    j.status, j.ended = "stopped", time.time()
+            run = [j.id for j in self.items if j.status == "running"]
+        for i in run:
+            self.stop(i)
 
     def add(self, job):
         with self.cv:
@@ -1016,6 +1062,12 @@ class App:
         self._song_locks_lock = threading.Lock()
         self.batches = {}
         self.batch_seq = int(time.time())
+        self.closing = False
+        for f in safe.recover(lambda p: mv.recycle([p])):
+            print(f"Put back after a step that was cut off: {f}", flush=True)
+        safe.sweep(self.working)
+        if (self.working / FINISH_TMP).is_dir():              # Finish's own temporary copies
+            shutil.rmtree(self.working / FINISH_TMP, ignore_errors=True)
         self.jobs = Jobs(self)
         self.clips = ClipWorker(self)
         self.bg = BgPreviews(self)
@@ -1166,6 +1218,28 @@ class App:
 
     # ---- running a job
     def run_job(self, job):
+        try:
+            self._run_job(job)
+        except BaseException:
+            if job.song:
+                safe.settle(self.working / job.song, True)
+            raise
+        if job.song:
+            safe.settle(self.working / job.song, bool(job.meta.get("stopped")))
+
+    def shutdown(self, wait=12):
+        """The window was closed: stops everything, and lets each worker clear up after itself."""
+        self.closing = True
+        self.jobs.close()
+        self.clips.close()
+        self.adder.stop = True
+        end = time.time() + wait
+        while time.time() < end and (any(j.status == "running" for j in list(self.jobs.items)) or self.clips.current
+                                     or self.bg.current or self.adder.now):
+            time.sleep(0.1)
+        self.state.save()
+
+    def _run_job(self, job):
         if job.kind == "sync":
             return self.run_sync(job)
         if job.kind == "finish":
@@ -1708,6 +1782,11 @@ class App:
             job.status = "stopped" if stopped() else "done"
             self.state.save()
 
+        def cut(tok):
+            ok = safe.rollback(tok)
+            return finish("stopped", "Stopped by you. " + ("The song is as it was before this step." if ok else
+                                     "Another program has the video open: it is put back the next time RhythmSync starts."))
+
         t0 = time.time()
         if not (f / "video.mp4").is_file():
             return finish("skipped", "No video: nothing to sync (Next: Find video).")
@@ -1802,13 +1881,13 @@ class App:
             if score(best)[0] >= 3:
                 break
             before_sig = video_sig(f)
+            tok = safe.begin(f)                 # the repair, its check and the decision to keep it are one step
             begin(key, title)
             t = time.time()
             rc, _ = run_sub(job, [str(TOOL), "--folder", str(f), cmd] + au.song_args(f) + args)
             if stopped():
                 end(key, "stopped")
-                return finish("stopped", "Stopped by you (the last step may have finished its swap; "
-                                         "use Undo if needed).")
+                return cut(tok)
             short = title.split(" (")[0]
             if video_sig(f) == before_sig:
                 log("No change was made (the tool refused or found nothing to do; see above).")
@@ -1817,25 +1896,30 @@ class App:
                 plan[vkey]["result"] = "nothing changed"
                 steps.append({"step": title, "result": "no change", "secs": round(time.time() - t)})
                 hist_.append(f"{short}: no change")
+                safe.end(tok)
                 continue
             end(key, "done", "changed")
             begin(vkey, f"Check after {short.lower()}")
             res = check()
             if stopped():
                 end(vkey, "stopped")
-                return finish("stopped", "Stopped by you.")
+                return cut(tok)
             if res and score(res) > score(best):
                 log(f"Better: {vtxt(best)} -> {vtxt(res)}. Keeping it.")
                 end(vkey, "done", f"{vtxt(res)} (kept)")
                 steps.append({"step": title, "result": f"kept, {vtxt(res)}", "secs": round(time.time() - t)})
                 hist_.append(f"{short} -> {vtxt(res)} (kept)")
                 best = res
+                safe.end(tok)
             else:
                 got = vtxt(res) if res else "verify failed"
                 end(vkey, "done", f"{got}: not better, undoing")
                 log(f"\n=== Undo {short.lower()} ({got} is not better than {vtxt(best)}) ===")
                 rc, _ = run_sub(job, [str(TOOL), "--folder", str(f), "restore"])
+                if stopped():
+                    return cut(tok)
                 self.note_leftovers(name, job.lines[-60:])
+                safe.end(tok)
                 back = video_sig(f) == before_sig
                 log("Back to the earlier video and delay." if back else
                     "WARNING: after the undo the video or delay is not exactly the earlier one.")
@@ -1981,13 +2065,15 @@ class App:
         p["status"] = "running"
         p["started"] = time.time()
         v = f / "video.mp4"
-        moved = None
+        moved = new_rej = None
+        tok = safe.begin(f)
         if v.is_file():
             url = _source_url(f)
             if url:
                 rej = st.setdefault("rejected_urls", [])
                 if url not in rej:
                     rej.append(url)
+                    new_rej = url
             i = 0
             while True:
                 moved = f / (f"video.rejected{i or ''}.mp4")
@@ -2029,10 +2115,15 @@ class App:
                                 "(python -m pip install -U yt-dlp).\n" if _download_retryable("".join(job.lines))
                                 else "This video cannot be downloaded: pick another one.\n"))
             job.meta["summary"] = f"download failed after {tries} attempt(s): {why or 'see the log'}"
-        ok = (f / "video.mp4").is_file()
-        if not ok and moved is not None:
-            moved.rename(v)
-            job.lines.append("Download failed: the previous video is back as video.mp4.\n")
+        ok = (f / "video.mp4").is_file() and not job.meta.get("stopped")
+        if ok:
+            safe.end(tok)
+        else:
+            if new_rej in st.get("rejected_urls", []):
+                st["rejected_urls"].remove(new_rej)
+            if safe.rollback(tok) and moved is not None:
+                job.lines.append(f"{'Stopped' if job.meta.get('stopped') else 'Download failed'}: "
+                                 "the previous video is back as video.mp4.\n")
         job.status = "stopped" if job.meta.get("stopped") else ("done" if ok else "failed")
         p["status"] = job.status
         p["secs"] = round(time.time() - p["started"], 1)
@@ -2224,7 +2315,9 @@ class App:
                     raise RuntimeError("the new video can't be read")
                 old = video_sig(f)
                 if video_sig(stage) != old:
+                    tok = safe.begin(f)
                     kept = mv.put_back(stage, f)
+                    safe.end(tok)
                     self._carry_check(name, old, video_sig(f))
                     log(f"The new video is in place; the one before it is {kept}")
             finally:
@@ -2554,7 +2647,7 @@ class BgPreviews:
         threading.Thread(target=self._run, daemon=True).start()
 
     def enabled(self):
-        return bool(self.app.state.data["settings"].get("bg_previews", True))
+        return not self.app.closing and bool(self.app.state.data["settings"].get("bg_previews", True))
 
     def cap_bytes(self):
         return float(self.app.state.data["settings"].get("bg_cap_gb", 50)) * 1024 ** 3
@@ -2750,7 +2843,14 @@ class ClipWorker:
         self.lock = threading.Lock()
         self.todo = []                 # (song, spot dict)
         self.current = None
+        self.proc = None
         threading.Thread(target=self._run, daemon=True).start()
+
+    def close(self):
+        with self.lock:
+            self.todo = []
+        if self.proc is not None:
+            _kill_tree(self.proc)
 
     def want(self, song, spots):
         with self.lock:
@@ -2780,7 +2880,7 @@ class ClipWorker:
                     if not self.app.jobs.active_for(song):
                         item = self.todo.pop(k)
                         break
-            if not item:
+            if not item or self.app.closing:
                 time.sleep(1.0)
                 continue
             song, spot = item
@@ -2788,6 +2888,7 @@ class ClipWorker:
                 self._build(song, spot)
             except Exception:
                 pass
+            self.current = None
 
     def _build(self, song, spot):
         app = self.app
@@ -2820,8 +2921,12 @@ class ClipWorker:
                 p = subprocess.Popen([sys.executable, "-u"] + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                                      cwd=str(HERE), creationflags=0x00004000 if os.name == "nt" else 0)
+                self.proc = p
                 w = PreviewWatch(p, f, 900 if spot.get("full") else 25)
+                if app.closing:
+                    _kill_tree(p)
                 p.communicate()
+                self.proc = None
                 w.join()
                 made = sp / ("preview_compare.mp4" if spot.get("compare") else "preview.mp4")
                 if w.why:
@@ -4306,8 +4411,29 @@ def hold_jobs(on):
     return True
 
 
+def quit_server():
+    """Everything stops, each song is left whole, then this process ends."""
+    if Handler.closing:
+        return
+    Handler.closing = True
+
+    def run():
+        try:
+            Handler.updater.stop()
+            if Handler.app:
+                Handler.app.shutdown()
+            t = time.time()
+            while gui2_setup.installing() and time.time() - t < 120:      # a half-installed program would not work
+                time.sleep(0.5)
+        finally:
+            os._exit(0)
+    threading.Thread(target=run, daemon=True).start()
+
+
 class Handler(BaseHTTPRequestHandler):
     app = None
+    closing = False
+    pages, page_seen, page_bye = [], False, False       # the open windows (static/here.js), and how the last one left
     updater = None
     requests = 0             # rhythmsync_app.py stops the server when no page asks for anything any more
 
@@ -4354,7 +4480,9 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         app = self.app
         if u.path == "/api/app" and _local(self):
-            return self.send_json({"home": str(HERE), "busy": busy_count(), "requests": Handler.requests})
+            return self.send_json({"home": str(HERE), "busy": busy_count(), "requests": Handler.requests,
+                                   "pages": len(Handler.pages), "seen": Handler.page_seen, "bye": Handler.page_bye,
+                                   "closing": Handler.closing})
         Handler.requests += 1
         if u.path == "/setup" or (app is None and u.path in ("/", "/index.html")):
             return self.send_file(STATIC / "setup.html", STATIC_TYPES[".html"])
@@ -4370,6 +4498,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "not found"}, 404)
         if not _local(self):
             return self.send_json({"error": "request not from this machine"}, 403)
+        if u.path == "/api/here":
+            return self.here()
         if u.path == "/api/setup":
             return self.send_json(gui2_setup.status(app))
         if u.path == "/api/update":
@@ -4540,6 +4670,30 @@ class Handler(BaseHTTPRequestHandler):
         except (ConnectionError, OSError):
             pass
 
+    def here(self):
+        """An open window holds this request for as long as it is open. It is told how many jobs would be cut off."""
+        import select
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        Handler.pages.append(self)
+        Handler.page_seen, Handler.page_bye = True, False
+        last, at = None, 0
+        try:
+            while True:
+                n = busy_count() if os.environ.get("RHYTHMSYNC_APP") else 0
+                if n != last or time.time() - at > 15:
+                    self.wfile.write(f"data: {n}\n\n".encode())
+                    self.wfile.flush()
+                    last, at = n, time.time()
+                if select.select([self.connection], [], [], 1.0)[0] and not self.connection.recv(1024):
+                    break
+        except (OSError, ValueError):
+            pass
+        finally:
+            Handler.pages.remove(self)
+
     def drop_file(self, app, u):
         Handler.requests += 1
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
@@ -4560,6 +4714,12 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/drop-file" and app is not None:   # a dropped file: its bytes are the whole request
             return self.drop_file(app, u)
         b = self.body()
+        if u.path == "/api/bye":                             # a page is left: closed, loaded again or another page
+            Handler.page_bye = True
+            return self.send_json({"ok": True})
+        if u.path == "/api/quit":
+            quit_server()
+            return self.send_json({"ok": True})
         Handler.requests += 1
         if u.path == "/api/pick":                            # the Browse buttons, also on the first start
             kinds = {"folder": "Choose a folder", "folders": "Choose song folders, or a folder of songs",

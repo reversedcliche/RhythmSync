@@ -34,7 +34,7 @@ async function upCover(u){if(upOver)return;upOver=true;const o=upEl('updover'),o
  let gone=false;const t0=Date.now();
  for(;;){await new Promise(z=>setTimeout(z,1000));
   try{const s=await (await fetch('/api/update',{cache:'no-store'})).json();
-   if(s.version!==old||(gone&&s.state!=='installing')){location.reload();return}
+   if(s.version!==old||(gone&&s.state!=='installing')){if(window.stay)stay();location.reload();return}
    if(s.state!=='installing'){upOver=false;o.hidden=true;if(window.updTick&&upEl('updbox'))updTick(s);else if(upEl('upmsg'))updPage();return}}
   catch(e){gone=true}
   if(Date.now()-t0>240000)say('This is taking longer than usual','If nothing happens, close this window and start RhythmSync from the Start menu.')}}

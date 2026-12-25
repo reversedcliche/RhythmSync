@@ -20,7 +20,7 @@ function drawNav(){const n=$('#navlinks');if(!n)return;const v=S.view,f=S.filter
  for(const [k,l,c] of NAV_NEXT){if(k==='ear')h+=navItem(l,v==='listen',"go('listen')",navCount('ear'),c,k,NAV_TIP[k]);else if(k==='ready')h+=navItem(l,v==='finish',"S.finNames=null;go('finish')",navCount('ready'),c,k,NAV_TIP[k]);else h+=navItem(l,w&&f===k,`S.filter='${k}';go('work')`,navCount(k),c,k,NAV_TIP[k])}
  h+='<div class="nh">Lists</div>';
  for(const [k,l] of NAV_ONLY){if(k==='why')h+=navItem(l,v==='why',"go('why')",navCount('why'),'','',NAV_TIP.why);else h+=navItem(l,w&&f===k,`S.filter='${k}';go('work')`,navCount(k),'',k==='done'?k:'',NAV_TIP[k])}
- h+='<div class="nh">Tidy up</div>'+navItem('Cleanup',v==='cleanup',"go('cleanup')",'','','',NAV_TIP.cleanup)+navItem('Settings',false,"location.href='/setup'");
+ h+='<div class="nh">Tidy up</div>'+navItem('Cleanup',v==='cleanup',"go('cleanup')",'','','',NAV_TIP.cleanup)+navItem('Settings',false,"stay();location.href='/setup'");
  if(n._h!==h){n.innerHTML=h;n._h=h}}
 async function navSongs(force){if(S._navOk&&!force)return;S._navOk=true;try{const r=await api('/api/songs');S.songs=r.songs;S.working=r.working;drawNav()}catch(e){S._navOk=false}}
 function crumbs(){drawNav();navSongs();const t={home:'Overview',work:'All songs',listen:'Listen',finish:'Finish',cleanup:'Cleanup',summaries:'Reports',why:'Problem songs'}[S.view]||'';document.title=(t?t+' · ':'')+(window.APP_NAME||'RhythmSync')}

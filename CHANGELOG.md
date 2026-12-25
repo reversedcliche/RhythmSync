@@ -2,7 +2,7 @@
 
 The browser page and the sync tool (`yarg_sync.py`) have their own version numbers.
 
-## First release (page 3.5.2, tool 1.27.15)
+## First release (page 3.6.0, tool 1.27.15)
 
 - **Add songs:** choose folders with Browse, drop them on the window, or copy them into the Working folder. They are copied, and they show up by themselves. They can also be synced by themselves.
 - **Step by step:** each song's page shows which step it is at. Charts, numbers and rarer tools are behind an Advanced switch.
@@ -15,6 +15,6 @@ The browser page and the sync tool (`yarg_sync.py`) have their own version numbe
 - **Rock Band CONs (YARG only):** put a CON in the Working folder and sync its songs like any other. Finish makes a video beside the CON with the delay built in. The CON itself is never changed.
 - **Clone Hero and YARG:** works with both games' song folders. Not tested in Clone Hero yet.
 - **Video type:** H.264, H.265 or AV1 for new downloads and repairs, and a button to convert a video you already have.
-- **Windows app:** an installer, a Start menu entry and a window of its own.
+- **Windows app:** an installer, a Start menu entry and a window of its own. Closing the window stops all work, and a step that is cut off leaves the song as it was.
 - **Updates:** looks for a new version once a day (you can switch that off), and updates itself when you press Update.
 - **Optional:** vocal and drum separation for the anchor editor.

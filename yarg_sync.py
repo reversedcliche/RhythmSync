@@ -7470,9 +7470,17 @@ def cmd_audacity(args):
         return
     print(f"\nOpening in Audacity with the LOF (one window, both tracks): {exe} {lof_path}")
     try:
-        subprocess.Popen([exe, str(lof_path.resolve())])
+        _popen_apart([exe, str(lof_path.resolve())])
     except OSError as e:
         print(f"Could not launch Audacity ({e}). Open the LOF above by hand.")
+
+
+def _popen_apart(cmd):
+    """Starts a program that stays open when RhythmSync is closed."""
+    try:
+        return subprocess.Popen(cmd, creationflags=0x01000000 if os.name == "nt" else 0)     # BREAKAWAY_FROM_JOB
+    except OSError:
+        return subprocess.Popen(cmd)
 
 
 SEARCH_CACHE_NAME = ".yarg_search.json"
@@ -7819,7 +7827,7 @@ def _preview_compare(args, folder, song, video, r_after, start_s, end_s, length)
     cmd += ["-filter_complex", ";".join(filters),
             "-map", "[v]", "-map", audio_map,
             "-c:v", "libx264", "-crf", "18", "-ac", "2", "-c:a", "aac", "-b:a", "192k",
-            "-shortest", str(tmp)]
+            "-t", f"{length:.3f}", str(tmp)]
     # cwd=folder so the relative SRT path in the subtitles filter
     # resolves against the song folder (see _subtitles_filter_arg).
     p = subprocess.run(cmd, stdin=subprocess.DEVNULL, cwd=folder)
@@ -7836,7 +7844,7 @@ def _preview_compare(args, folder, song, video, r_after, start_s, end_s, length)
     if getattr(args, "open", False):
         vlc = _find_vlc()
         if vlc:
-            subprocess.Popen([vlc, str(out)])
+            _popen_apart([vlc, str(out)])
             print(f"Opened the compare clip in VLC ({vlc}).")
         else:
             print("VLC was not found, so opening the clip in the default player instead.")
@@ -8017,7 +8025,8 @@ def cmd_preview(args):
             cmd += ["-filter_complex", amix,
                     "-map", "0:V:0", "-map", "[aout]"]
         cmd += ["-c:v", "libx264", "-crf", "18", "-ac", "2", "-c:a", "aac", "-b:a", "192k"]
-    cmd += ["-shortest", str(tmp)]
+    # -t and not -shortest: that holds up to 10 s of raw pictures in memory (8 GB for 4K at 60 fps)
+    cmd += ["-t", f"{length:.3f}", str(tmp)]
     # When the subtitles filter is in the chain, ffmpeg runs from
     # the song folder so the relative SRT path resolves there (see
     # _subtitles_filter_arg). The video, song and output paths are
@@ -8047,7 +8056,7 @@ def cmd_preview(args):
     if getattr(args, "open", False):
         vlc = _find_vlc()
         if vlc:
-            subprocess.Popen([vlc, str(out)])
+            _popen_apart([vlc, str(out)])
             print(f"Opened the preview in VLC ({vlc}).")
         else:
             print("VLC was not found, so opening the clip in the default player instead.")
@@ -8122,7 +8131,6 @@ def _strip_one(folder, args, quiet=False):
         if not quiet:
             print(f"\nOriginal kept as {backup.name} (delete it with cleanup to actually save the space).")
     else:
-        video.unlink()
         tmp.replace(video)
     marker = folder / AUDIO_STRIPPED_MARKER
     try:

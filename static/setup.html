@@ -41,7 +41,7 @@ summary{cursor:pointer;font-weight:600}
 </form>
 </main>
 <div id="updover" hidden></div>
-<script src="/static/update.js"></script>
+<script src="/static/update.js"></script><script src="/static/here.js"></script>
 <script>
 const $=id=>document.getElementById(id),F=['game','video_type','working','audacity_exe','separation_python','art_cache'];
 const msg=(t,bad)=>{$('msg').textContent=t;$('msg').style.color=bad?'var(--bad)':'var(--ok)'};
@@ -79,7 +79,7 @@ $('game').addEventListener('change',()=>{$('video_type').value=$('game').value==
 $('form').addEventListener('submit',async e=>{e.preventDefault();$('save').disabled=true;msg('Saving…');
  try{const r=await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...Object.fromEntries(F.map(k=>[k,$(k).value])),update_check:$('update_check').checked?'on':'off'})});
   const j=await r.json();if(!r.ok)throw new Error(j.error||'it could not be saved');
-  if(j.restart){msg('Saved. Close RhythmSync and start it again to use the new Working folder.');load()}else location.href='/'}
+  if(j.restart){msg('Saved. Close RhythmSync and start it again to use the new Working folder.');load()}else{stay();location.href='/'}}
  catch(x){msg(x.message,true)}finally{$('save').disabled=false}});
 load().catch(()=>msg('RhythmSync is not answering. Start it again.',true));
 </script>
