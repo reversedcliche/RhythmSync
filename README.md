@@ -31,6 +31,7 @@ You need Windows 10 or 11 (64-bit).
 
 1. Download `RhythmSync-Setup.exe` from [Releases](https://github.com/reversedcliche/RhythmSync/releases) and run it. It installs for your account only, without administrator rights.
    - Windows may show **Windows protected your PC**, because the installer isn't signed. If you downloaded it from this page, choose **More info > Run anyway**.
+   - The installer has a ticked box for [vocal and drum separation](#optional-extras), a big download (2 to 4.5 GB) that runs in the background. Untick it if you don't want it.
 2. RhythmSync opens in its own window. The suggested choices are fine for most people: press **Save and start**. You can change them later under **Settings**.
 3. If ffmpeg is marked as missing under **Programs**, press **Install ffmpeg**.
 
@@ -113,7 +114,7 @@ The tool works without any of these. Buttons that need a missing extra are hidde
 
 - **Deno:** helps yt-dlp find every YouTube format. Install it under **Settings > Programs**.
 - **Audacity:** opens the song and video sound side by side. Found by itself, or set under Settings.
-- **Vocal and drum separation:** lets the anchor editor suggest anchors and show lyrics. The installer sets it up unless you untick the box; you can also set it up, stop it or remove it under **Settings**. RhythmSync finds your graphics card, downloads what fits it in the background, and tests it before using it. You can use RhythmSync meanwhile. If you close it, the download goes on the next time.
+- **Vocal and drum separation:** lets the anchor editor suggest anchors and show lyrics. The installer sets it up unless you untick the box; you can also set it up, stop it or remove it under **Settings**. RhythmSync finds your graphics card, downloads what fits it in the background, and tests it before using it. You can use RhythmSync meanwhile. If you close it, the download goes on the next time. Uninstalling RhythmSync removes these downloads too.
 
   | Graphics card | Does the work | Download | Disk |
   |---|---|---|---|
