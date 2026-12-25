@@ -10,7 +10,7 @@ const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),mix=(a,b,k)=>a+(b-a)*k,seg=(t
 const io=x=>{x=clamp(x);return x*x*(3-2*x)},out=x=>1-(1-clamp(x))**3,back=x=>{x=clamp(x);const c=1.9;return 1+(c+1)*(x-1)**3+c*(x-1)**2};
 const mmss=s=>{s=Math.max(0,s);return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')};
 const FB='"IBM Plex Sans",system-ui,sans-serif',FM='"IBM Plex Mono",ui-monospace,monospace';
-const GA={el:null,cv:null,g:null,W:600,H:244,sc:null,next:null,raf:0,seen:{},vseen:{},peaks:{},init:false};
+const GA={by:{},running:{},el:null,cv:null,g:null,W:600,H:244,sc:null,next:null,raf:0,seen:{},vseen:{},peaks:{},init:false};
 function on(){return typeof AN==='undefined'?true:!!AN.on}
 const now=()=>performance.now()/1000;
 
@@ -37,7 +37,7 @@ function warm(name){peaks(name,'song');peaks(name,'video')}
 
 // ---- the stage: one canvas, in the open song panel (or the anchor editor for Repair with anchors)
 function stage(){if(GA.el)return GA.el;const d=document.createElement('div');d.className='gastage';d.title='Click to skip to the end';
- d.innerHTML='<canvas></canvas><button class="gax" title="Hide">✕</button>';d.querySelector('.gax').onclick=e=>{e.stopPropagation();hide()};
+ d.innerHTML='<canvas></canvas><button class="gax" title="Hide (until this song\'s next job)">✕</button>';d.querySelector('.gax').onclick=e=>{e.stopPropagation();const sc=GA.sc;if(sc){const c=closedMap();c[sc.song]=Math.max(sc.at||0,Date.now()/1000);try{localStorage.setItem('rs3-gax',JSON.stringify(c))}catch(_){}}hide()};
  d.onclick=()=>{const s=GA.sc;if(s&&s.t0!=null){s.t0=now()-999;paint()}};GA.el=d;GA.cv=d.querySelector('canvas');return d}
 function size(){const c=GA.cv,w=c.clientWidth||600,d=devicePixelRatio||1;if(c.width!==Math.round(w*d)||c.height!==Math.round(GA.H*d)){c.width=Math.round(w*d);c.height=Math.round(GA.H*d)}GA.W=w}
 function mount(){const s=GA.sc;if(!s)return false;const el=stage();
@@ -46,36 +46,39 @@ function mount(){const s=GA.sc;if(!s)return false;const el=stage();
  el.classList.remove('gafloat');const p=document.getElementById('panel');if(!p||S.view!=='work'||S.sel!==s.song){if(el.parentNode)el.remove();return false}
  const ph=p.querySelector('.stepbar')||p.querySelector('.ph');if(!ph)return false;if(el.previousSibling!==ph)ph.after(el);return true}
 function hide(){GA.sc=null;GA.next=null;if(GA.el&&GA.el.parentNode)GA.el.remove();if(GA.raf){cancelAnimationFrame(GA.raf);GA.raf=0}}
-function begin(kind,song,d,extra){if(!on())return;const sc=Object.assign({kind,song,d,t0:now()},extra||{});
+function begin(kind,song,d,extra){const sc=Object.assign({kind,song,d,t0:on()?now():now()-999},extra||{});GA.by[song]=sc;
+ if(extra&&extra.away){sc.t0=now()-999;if(!(GA.sc&&GA.sc.song===song))return}
  if(GA.sc&&GA.sc.song===song&&GA.sc.t0!=null&&now()-GA.sc.t0<GA.sc.dur&&GA.sc.kind!==kind){GA.next=sc;return}GA.sc=sc;warm(song);paint()}
-function paint(){if(!GA.sc||!on()){if(!on())hide();return}if(!mount())return;if(!GA.raf)GA.raf=requestAnimationFrame(frame)}
-function frame(){GA.raf=0;const s=GA.sc;if(!s||!on())return;if(document.visibilityState!=='visible'){document.addEventListener('visibilitychange',()=>paint(),{once:true});return}
+function paint(){if(!GA.sc)return;if(!on()&&GA.sc.t0!=null&&now()-GA.sc.t0<99)GA.sc.t0=now()-999;if(!mount())return;if(!GA.raf)GA.raf=requestAnimationFrame(frame)}
+function frame(){GA.raf=0;const s=GA.sc;if(!s)return;if(document.visibilityState!=='visible'){document.addEventListener('visibilitychange',()=>paint(),{once:true});return}
  if(!mount())return;size();const t=now()-s.t0;g=GA.cv.getContext('2d');W=GA.W;const d=devicePixelRatio||1;g.setTransform(d,0,0,d,0,0);g.globalAlpha=1;g.setLineDash([]);g.lineCap='butt';
  g.fillStyle=C.bg;g.fillRect(0,0,W,GA.H);let more=false;try{more=SCENES[s.kind](s,t)}catch(e){console.error(e)}
- if(more||t<s.dur){GA.raf=requestAnimationFrame(frame);return}
+ if(on()&&(more||t<s.dur)){GA.raf=requestAnimationFrame(frame);return}
  if(GA.next){GA.sc=GA.next;GA.next=null;GA.sc.t0=now();paint();return}
- // the end: the last frame stays; hidden again a while later (Repair: once its job has ended)
- clearTimeout(s.hideT);if(!((s.kind==='repair'||s.kind==='dl')&&s.live))s.hideT=setTimeout(()=>{if(GA.sc===s)hide()},s.keep||15000)}
+ // 3.2.0: the end: the last frame stays with its song (shown again when he comes back) until its next job, a change
+ // to the video or delay, or the X
+}
 
 // ---- Verify: a scan across the song from the check's saved windows; each goes green or a taller red bar, then the
 // count, the weakest spot and the verdict stamp
 function verify(s,t){const v=s.d,rows=v.rows,N=rows.length,L=s.len||((rows[N-1]||[0])[0]+10),a=.2,dd=2,y=34,h=96,X=u=>10+u/L*(W-20);
  const k=seg(t,a,dd),scanX=X(L*k),done=k>=1,ok=rows.filter(r=>r[3]).length,cnt=rows.filter(r=>X(r[0])<=scanX).length;
- const vc=/Excellent|Good/.test(v.verdict)?C.green:/Fair/.test(v.verdict)?C.warn:C.red;
- head('Check',done?null:`Checking ${cnt} of ${N}`,C.amber);lane(y,h,'Song');
+ const vc=scCol(v.score),anc=v.score&&v.score.kind==='anchored',NEU='#5d6678';
+ head('Check',done?null:anc?'Checking':`Checking ${cnt} of ${N}`,C.amber);lane(y,h,'Song');
  const P=peaks(s.song,'song'),edge=i=>i<0?0:i>=N?L:(rows[i][0]+rows[i+1>=N?i:i+1][0])/2;
  const cellOf=u=>{let lo=0,hi=N-1;while(lo<hi){const m=(lo+hi)>>1;if(edge(m)<u)lo=m+1;else hi=m}return lo};
- for(let i=0;i<N;i++){const x0=X(i?edge(i-1):0),x1=X(i===N-1?L:edge(i)),bad=!rows[i][3],p=seg(t,a+rows[i][0]/L*dd,.35),col=bad?C.red:C.green;
+ for(let i=0;i<N;i++){const x0=X(i?edge(i-1):0),x1=X(i===N-1?L:edge(i)),bad=!anc&&!rows[i][3],p=seg(t,a+rows[i][0]/L*dd,.35),col=anc?NEU:bad?C.red:C.green;
   if(p>0){alpha(.1+.35*(1-p),()=>{g.fillStyle=col;g.fillRect(x0+.5,y,x1-x0-1,h)});const bh=(bad?24:11)*back(p);box(x0+1,y+h+28-bh,Math.max(1,x1-x0-2),bh,2,col)}
   else box(x0+1,y+h+22,Math.max(1,x1-x0-2),6,2,'#2b2f3b')}
- wave(P,10,W-10,x=>(x-10)/(W-20)*L,y+h/2+4,38,(x,u)=>x>scanX?'#5d6474':(rows[cellOf(u)]&&!rows[cellOf(u)][3]?C.red:C.teal));
+ wave(P,10,W-10,x=>(x-10)/(W-20)*L,y+h/2+4,38,(x,u)=>x>scanX?'#5d6474':(!anc&&rows[cellOf(u)]&&!rows[cellOf(u)][3]?C.red:C.teal));
  if(!done&&k>0){const gr=g.createLinearGradient(scanX-80,0,scanX,0);gr.addColorStop(0,'rgba(255,255,255,0)');gr.addColorStop(1,'rgba(255,255,255,.2)');g.fillStyle=gr;g.fillRect(scanX-80,y,80,h);g.fillStyle='#fff';g.fillRect(scanX-1,y-4,2,h+8)}
  txt(mmss(L),W-10,y-6,C.dim,'11px '+FM,'right');
- const okNow=rows.filter(r=>X(r[0])<=scanX&&r[3]).length;txt((done?ok:okNow)+' of '+N,14,y+h+62,C.ink,'500 24px '+FM);txt('checks line up',14,y+h+80,C.dim,'12px '+FB);
- const nt=seg(t,a+dd+.25,.4);if(nt&&s.weak){alpha(nt,()=>{const lb=(s.weak[3]?'Weakest spot ':'Weak spot at ')+mmss(s.weak[0])+` (${Math.abs(s.weak[1]).toFixed(0)} ms off)`;g.font='600 11px '+FB;
+ const okNow=rows.filter(r=>X(r[0])<=scanX&&r[3]).length;if(!anc){txt((done?ok:okNow)+' of '+N,14,y+h+62,C.ink,'500 24px '+FM);txt('checks line up',14,y+h+80,C.dim,'12px '+FB)}
+ else txt('Lined up by you with anchors',14,y+h+66,C.dim,'13px '+FB);
+ const nt=seg(t,a+dd+.25,.4);if(nt&&s.weak&&!anc){alpha(nt,()=>{const lb=(s.weak[3]?'Weakest spot ':'Weak spot at ')+mmss(s.weak[0])+` (${Math.abs(s.weak[1]).toFixed(0)} ms off)`;g.font='600 11px '+FB;
   const tw=g.measureText(lb).width,x=clamp(X(s.weak[0]),tw/2+60,W-tw/2-10);box(x-tw/2-7,y+3,tw+14,17,8,'rgba(20,22,30,.85)',s.weak[3]?'#3a3f4e':C.red);txt(lb,x,y+15,s.weak[3]?C.dim:C.red,'600 11px '+FB,'center')})}
  const st=seg(t,a+dd+.1,.3);if(st>0){const sc=mix(2.3,1,out(st)),jig=st>=1?Math.sin((t-a-dd)*60)*3*(1-seg(t,a+dd+.4,.25)):0,sx=W*.66,sy=y+h+62;
-  g.save();g.translate(sx+jig,sy);g.rotate(-.06);g.scale(sc,sc);alpha(st,()=>{const w=Math.min(200,W*.4),q=48;box(-w/2,-q/2,w,q,9,C.bg);g.lineWidth=3.5;box(-w/2,-q/2,w,q,9,null,vc);txt(v.verdict||'?',0,9,vc,'700 26px '+FB,'center')});g.restore();ring(sx,sy,seg(t,a+dd+.37,.8),vc,120)}
+  g.save();g.translate(sx+jig,sy);g.rotate(-.06);g.scale(sc,sc);alpha(st,()=>{const w=Math.min(200,W*.4),q=48;box(-w/2,-q/2,w,q,9,C.bg);g.lineWidth=3.5;box(-w/2,-q/2,w,q,9,null,vc);drawScore(v.score,0,0,w)});g.restore();ring(sx,sy,seg(t,a+dd+.37,.8),vc,120)}
  return false}
 
 // ---- Sync: the 7 measured spots arrive in one batch, so this plays at the end: the video's waveform slides from its
@@ -156,19 +159,19 @@ const VC={Excellent:C.green,Good:C.teal,Fair:C.warn,Poor:C.red};const ORD={Excel
 function cells(rows,L,N){const out=[];for(let i=0;i<N;i++){const a=i/N*L,b=(i+1)/N*L,w=rows.filter(r=>r[0]>=a&&r[0]<b);out.push(w.length?(w.some(r=>!r[3])?1:0):-1)}return out}
 function flip(s,t){const d=s.d,L=s.len||Math.max(...d.now.concat(d.was).map(r=>r[0]+10)),N=Math.max(12,Math.min(46,Math.floor((W-28)/9))),A=cells(d.was,L,N),B=cells(d.now,L,N);
  const a=.5,fl=seg(t,a,.75),ang=io(fl)*Math.PI,front=ang<Math.PI/2,sw=seg(t,a+.5,1.5),cw=Math.min(240,W*.5),cx=W/2,cy=74;
- const okW=d.was.filter(r=>r[3]).length,okN=d.now.filter(r=>r[3]).length,better=(ORD[d.vnow]||0)-(ORD[d.vwas]||0),fw=okW/Math.max(1,d.was.length),fn=okN/Math.max(1,d.now.length);
+ const okW=d.was.filter(r=>r[3]).length,okN=d.now.filter(r=>r[3]).length,better=((d.snow||{}).rank||0)-((d.swas||{}).rank||0),fw=okW/Math.max(1,d.was.length),fn=okN/Math.max(1,d.now.length);
  const tone=better>0||(better===0&&fn>fw+.02)?'up':better<0||fn<fw-.02?'down':'same';
  head(s.title||'Before and after',t<a?'Checked again':tone==='up'?'Better':tone==='down'?'Worse':'No change',tone==='up'?C.green:tone==='down'?C.red:C.dim);
- const v=front?d.vwas:d.vnow,c=VC[v]||C.dim,sx=Math.max(.02,Math.abs(Math.cos(ang))),lift=Math.sin(ang)*10;
+ const v=front?d.swas:d.snow,c=scCol(v),sx=Math.max(.02,Math.abs(Math.cos(ang))),lift=Math.sin(ang)*10;
  g.save();g.translate(cx,cy-lift);g.scale(sx*(1+Math.sin(ang)*.06),1+Math.sin(ang)*.06);box(-cw/2,-40,cw,80,12,'#1b1e28');g.lineWidth=2.5;box(-cw/2,-40,cw,80,12,null,c);alpha(.1,()=>box(-cw/2,-40,cw,80,12,c));
- txt(v||'?',0,6,c,'700 30px '+FB,'center');txt(front?'before':'now',0,28,C.dim,'12px '+FB,'center');g.restore();
+ drawScore(v,0,-6,cw);txt(front?'before':'now',0,28,C.dim,'12px '+FB,'center');g.restore();
  if(tone==='up')ring(cx,cy,seg(t,a+.72,.9),C.green,150);
- const bw=(W-28)/N,base=200;let ok=0,tot=0;for(let i=0;i<N;i++){const dd=Math.abs(i-(N-1)/2)/((N-1)/2),k=seg(sw,dd*.72,.28),b0=A[i],b1=B[i],cur=k<.5?b0:b1;if(cur>=0){tot++;ok+=cur===0}
+ const bw=(W-28)/N,base=184;let ok=0,tot=0;for(let i=0;i<N;i++){const dd=Math.abs(i-(N-1)/2)/((N-1)/2),k=seg(sw,dd*.72,.28),b0=A[i],b1=B[i],cur=k<.5?b0:b1;if(cur>=0){tot++;ok+=cur===0}
   const hh=x=>x<0?6:x?44:20,h=mix(hh(b0),hh(b1),io(k)),pop=b0!==b1?Math.sin(Math.PI*k)*8:0,x=14+i*bw,col=cur<0?'#2b2f3b':cur?C.red:C.green;box(x+1,base-h-pop,bw-2,h,Math.min(3,bw/4),col);
   if(b0!==b1&&k>0&&k<1)alpha(Math.sin(Math.PI*k)*.6,()=>box(x,base-h-pop-2,bw,h+4,3,'#fff'))}
  const done=t>a+2;txt(`${done?okN:okW} of ${done?d.now.length:d.was.length}`,14,base+30,C.ink,'500 22px '+FM);txt('checks line up',14,base+44,C.dim,'11px '+FB);
  const up=seg(t,a+2.1,.4);if(up)alpha(up,()=>{const same=d.was.length===d.now.length,diff=same?okN-okW:Math.round((fn-fw)*100),s2=diff===0||tone==='same'&&!same&&Math.abs(diff)<2?'no change':`${diff>0?'+':'−'}${Math.abs(diff)}${same?'':' points'}`;
-  txt(s2,W-14,base+30-6*(1-out(up)),tone==='up'?C.green:tone==='down'?C.red:C.dim,'500 22px '+FM,'right');txt(`was ${okW} of ${d.was.length} (${d.vwas})`,W-14,base+44,C.dim,'11px '+FB,'right')});
+  txt(s2,W-36,base+30-6*(1-out(up)),tone==='up'?C.green:tone==='down'?C.red:C.dim,'500 22px '+FM,'right');txt(`was ${okW} of ${d.was.length} (${(d.swas||{}).label||'not checked'})`,W-36,base+44,C.dim,'11px '+FB,'right')});
  return false}
 // ---- 2.24.0 Download: the thumbnail sharpens with yt-dlp's real percent
 function thumbOf(s){if(s.im!==undefined)return s.im;s.im=null;const d=s.d;let id=null;const c=(S.song&&S.song.name===s.song&&S.song.candidates)||[];
@@ -185,29 +188,136 @@ function dl(s,t){const d=s.d,part=d.part||0,pct=(d.pct||0)/100,vid=part<=1?pct:1
  const rx=x+pw+16,rw=W-rx-14;g.font='600 13px '+FB;let tt=s.title2||'';while(tt.length>4&&g.measureText(tt).width>rw)tt=tt.slice(0,-2);if(tt!==(s.title2||''))tt=tt.slice(0,-1)+'…';txt(tt,rx,y+14,C.ink,'600 13px '+FB);box(rx,y+28,rw,7,4,'#232733');box(rx,y+28,rw*kk,7,4,got?C.green:C.amber);
  txt(ended?(s.status==='done'?'downloaded: next, Sync':''):part>=2?'video done, now the audio':part===1?'the video':'starting',rx,y+52,C.dim,'12px '+FB);
  return Math.abs(k-kk)>.002||t<1}
-const SCENES={verify,sync,repair,flip,dl};
+// ---- 3.2.0 star scores on the canvas (the score object comes from the server: gui2_score.py)
+const STAR=new Path2D('M8 1.2l2.05 4.3 4.7.55-3.47 3.22.92 4.65L8 11.6l-4.2 2.32.92-4.65L1.25 6.05l4.7-.55z');
+function scCol(sc){if(!sc)return C.dim;if(sc.kind==='anchored')return '#7fb2ff';if(sc.kind==='unverified')return C.dim;if(sc.gold)return C.gold;return sc.stars>=5?C.green:sc.stars===4?C.teal:sc.stars===3?C.warn:C.red}
+function drawStars(sc,cx,cy,sz){const col=scCol(sc),gap=sz*1.16;for(let i=0;i<5;i++){g.save();g.translate(cx+(i-2)*gap-sz/2,cy-sz/2);g.scale(sz/16,sz/16);
+  g.fillStyle=i<sc.stars?(sc.gold?'#ffd45c':col):'#2b2f3b';g.fill(STAR);if(sc.gold&&i<sc.stars){g.lineWidth=1.3;g.strokeStyle='#fff1b8';g.stroke(STAR)}g.restore()}}
+function drawScore(sc,cx,cy,w){const col=scCol(sc);if(!sc){txt('?',cx,cy+10,col,'700 28px '+FB,'center');return}
+ if(sc.kind==='anchored'){txt('Anchored',cx,cy+9,col,'700 24px '+FB,'center');return}
+ if(sc.kind==='unverified'){txt('?',cx,cy+11,col,'700 30px '+FB,'center');return}
+ const sz=Math.min(24,(w-24)/6);drawStars(sc,cx,cy-(sc.gold?3:0),sz);if(sc.gold)txt('GOLD',cx,cy+sz/2+9,'#ffd45c','700 10px '+FB,'center')}
+
+// ---- 3.2.0 Fix: one steady speed change. The measured spots drift apart along the song (their real offsets,
+// spread out so the drift can be seen), then the video lane stretches or squeezes evenly until they line up, with
+// the real speed change, the drift removed and the new delay; then purple with the real encode progress. A refused
+// Fix, or one with nothing to fix, does not line up: it says the tool's reason.
+function fixScene(s,t){const f=s.d,pts=(f.points||[]).slice().sort((a,b)=>a[0]-b[0]),L=f.song_len||Math.max(60,...pts.map(p=>p[0]+20)),y0=40,h=48,y1=y0+h+52;
+ const pass=(f.passes||[])[0],ended=s.status&&s.status!=='running',failed=f.status==='refused'||f.status==='nothing',good=f.status==='done',enc=clamp(f.enc||0);
+ if(pass&&s.passT==null)s.passT=t;const k=pass?io(seg(t,(s.passT||0)+.3,1.4)):0;
+ const mid=f.offset_ms!=null?f.offset_ms/1000:(pts.length?pts.reduce((a,p)=>a+p[1],0)/pts.length:0),dev=pts.map(p=>p[1]-mid),mx=Math.max(.001,...dev.map(Math.abs));
+ const spread=W*.07/mx;     // seconds of drift -> pixels: exaggerated so it shows, the labels carry the real numbers
+ const pct=pass?Math.abs(+pass.speed_pct||0):Math.abs(+f.speed_pct||0),dir=(pass&&pass.direction)||f.direction;
+ const st=failed?(f.status==='nothing'?'Nothing to fix':'Not fixed'):good?'Fixed':enc>=1?'Video written':enc>0?`Retiming ${Math.round(enc*100)}%`:pass?'Retiming':'Measuring';
+ head('Fix speed',st,failed?C.warn:good?C.green:C.amber);lane(y0,h,'Song');g.fillStyle='#181922';g.fillRect(0,y1,W,h);
+ const PS=peaks(s.song,'song'),PV=peaks(s.song,'video');wave(PS,0,W,x=>x/W*L,y0+h/2+5,18,C.teal);
+ // the video lane: drawn stretched by the drift (its end sits off by the drift) and eased back to straight by the fix
+ const endOff=(dev.length?dev[dev.length-1]-dev[0]:0)*spread,scale=1+(endOff/W)*(1-k),encX=W*enc;
+ g.save();g.beginPath();g.rect(0,y1,W,h);g.clip();wave(PV,0,W,x=>{const u=x/(W*scale)*L;return u<0||u>L?null:u+mid},y1+h/2+5,18,x=>enc>0&&x<encX?C.purple:C.amber);g.restore();
+ if(enc>0&&enc<1){const gr=g.createLinearGradient(encX-70,0,encX,0);gr.addColorStop(0,'rgba(180,140,255,0)');gr.addColorStop(1,'rgba(220,200,255,.4)');g.fillStyle=gr;g.fillRect(encX-70,y1,70,h)}
+ txt(good?'Retimed video':'Video',8,y1+14,'#c9d1dc','11px '+FB);
+ // link lines from each measured spot: drifting apart, then straight
+ pts.forEach((p,i)=>{const x=p[0]/L*W,q=seg(t,.15+i*.06,.4);if(q<=0)return;const off=(dev[i]-dev[0]-(dev[dev.length-1]-dev[0])*p[0]/L*0)*spread*(1-k),vx=x+off*q;
+  const realMs=Math.abs(dev[i])*1000*(1-k),col=k>=1&&good?C.green:realMs<50?C.green:realMs<150?C.warn:C.red;g.strokeStyle=col;g.lineWidth=1.5;
+  alpha(.85,()=>{g.beginPath();g.moveTo(x,y0+h);g.bezierCurveTo(x,y0+h+20,vx,y1-20,vx,y1);g.stroke()});g.fillStyle=col;g.beginPath();g.arc(x,y0+h,2.6,0,7);g.fill()});
+ if(k>0&&k<1){g.strokeStyle=C.warn;g.lineWidth=2;const d2=endOff>0?-1:1;for(let i=0;i<4;i++){const x=W*(.2+.2*i);g.beginPath();g.moveTo(x-4*d2,y1+h-16);g.lineTo(x+2*d2,y1+h-11);g.lineTo(x-4*d2,y1+h-6);g.stroke()}}
+ if(good&&k>=1)ring(W/2,y1+h/2,seg(t,(s.passT||0)+1.7,.9),C.green,90);
+ // chips with the real numbers
+ const chips=[];const drift=Math.abs(+f.drift_ms||0);
+ chips.push([`Drift ${drift.toFixed(0)} ms`,`over the song (${pts.length} spots)`,drift<100?C.green:C.red]);
+ if(pass)chips.push([`${pct.toFixed(2)}% ${dir==='slower'?'faster':'slower'}`,`the video was ${pct.toFixed(2)}% ${dir||'off'}`,C.warn]);
+ if(good){const res=Math.abs(+f.residual_ms||0);chips.push([`${(drift-res).toFixed(0)} ms removed`,res>0?`${res.toFixed(0)} ms left`:'none left',C.green]);
+  chips.push([`Delay ${f.new_ms>=0?'+':'−'}${Math.abs(f.new_ms).toFixed(0)} ms`,'written to song.ini',C.teal])}
+ const cw=Math.min(170,(W-20)/Math.max(1,chips.length)-8);chips.forEach((c,i)=>{const q=seg(t,.3+i*.25,.35);if(!q)return;alpha(q,()=>{const x=10+i*(cw+8),y=y1+h+10;box(x,y,cw,40,8,'#1b1e28',c[2]);txt(c[0],x+9,y+17,c[2],'600 13px '+FB);txt(c[1],x+9,y+33,C.dim,'11px '+FB)})});
+ if(failed)txt(f.why?('Not lined up: '+f.why):'Not lined up',10,y1+h+68,C.warn,'12px '+FB);
+ return !!pass&&t<(s.passT||0)+2.6}
+
+// ---- 3.2.0 Repair by chords: why the second try (the first repair's real check: its sections, the ones that still
+// miss standing out, the count and stars), the hand-over to the harmony match (the tool's real chord-match points:
+// where each stretch of the song finds the same harmony in the video, and a key change if it found one; no chord
+// names, the tool has none), then which result was kept, both counts side by side. Never shown for anchored songs.
+function tag(s,x,y){g.font='11px '+FB;const w=g.measureText(s).width;box(x-4,y-11,w+8,15,4,'rgba(20,22,30,.85)');txt(s,x,y,'#c9d1dc','11px '+FB)}
+function chordsScene(s,t){const c=s.d,f=c.first||{},rows=(f.rows||[]).slice().sort((a,b)=>a[0]-b[0]),m=c.match,res=c.stage==='result';
+ const L=(m&&m.song_len)||s.len||Math.max(60,...rows.map(r=>r[0]+10)),X=u=>10+u/L*(W-20);
+ const miss=(f.counted||0)-(f.landed||0),kept=c.kept;
+ const st=res?(kept==='chords'?'Chord repair kept':kept==='first'?'First repair kept':'Neither helped'):c.stage==='second'?'Checking the chord repair':m?'Repairing by chords':'Matching chords';
+ head('Repair by chords',st,res?(kept==='chords'?C.green:C.warn):C.amber);
+ // part 1: why
+ const y=34,h=34,k1=seg(t,.15,1.2);g.fillStyle=C.lane;g.fillRect(0,y,W,h);const lab1=c.repaired===false?'Before (the first repair changed nothing)':'After the first repair';
+ rows.forEach((r,i)=>{const p=seg(t,.15+r[0]/L*1.2,.3);if(p<=0)return;const bad=!r[3],x=X(r[0]),bh=(bad?h-6:8)*back(p);g.fillStyle=bad?C.red:C.green;alpha(bad?1:.55,()=>g.fillRect(x-1.5,y+h-bh,3,bh))});
+ tag(lab1,8,y+13);if(!rows.length)txt('(no sections could be checked)',W/2,y+h/2+5,C.dim,'12px '+FB,'center');
+ const sc=f.score;alpha(seg(t,1.3,.4),()=>{txt(`${f.landed||0} of ${f.counted||0}`,W-150,y+h+18,C.ink,'500 15px '+FM,'right');if(sc&&sc.kind==='stars')drawStars(sc,W-80,y+h+13,12);else drawScore(sc,W-80,y+h+13,120)});
+ alpha(seg(t,1.5,.5),()=>txt(f.counted?`The first repair still misses ${miss} of ${f.counted} sections: now matching by chords.`:"The first repair couldn't be checked: now matching by chords.",10,y+h+18,C.ink,'12px '+FB));
+ // part 2: the chord match, or part 3: the result
+ const y2=y+h+34,lh=30,t2=1.9;
+ if(!res){lane(y2,lh);g.fillStyle='#181922';g.fillRect(0,y2+lh+36,W,lh);
+  if(!m){tag('Song (harmony)',8,y2+13);tag('Video (harmony)',8,y2+lh+49);const pu=.5+.5*Math.sin(t*4);alpha(.4+.4*pu,()=>txt('Comparing the song\'s and the video\'s harmonies (chords) to see where each part of the song is in the video…',W/2,y2+lh+23,C.dim,'12px '+FB,'center'))}
+  else{const pts=(m.pts||[]).slice().sort((a,b)=>a[0]-b[0]),VL=m.video_len||L,XV=u=>10+u/Math.max(L,VL)*(W-20),XS=u=>10+u/Math.max(L,VL)*(W-20);
+   pts.forEach((p,i)=>{const q=seg(t,t2+i/Math.max(1,pts.length)*1.2,.35);if(q<=0)return;const x=XS(p[0]),vx=XV(p[0]+p[1]),col=p[3]?C.green:'#4a5060';
+    g.strokeStyle=col;g.lineWidth=p[3]?1.6:1;alpha(q*(p[3]?.9:.6),()=>{g.beginPath();g.moveTo(x,y2+lh);g.bezierCurveTo(x,y2+lh+16,vx,y2+lh+20,mix(x,vx,q),y2+lh+36);g.stroke()});
+    g.fillStyle=col;g.fillRect(x-1.5,y2+6,3,lh-12);if(q>=1)g.fillRect(vx-1.5,y2+lh+42,3,lh-12)});
+   const tr=pts.filter(p=>p[3]).length;const chips=[[`${tr} of ${pts.length}`,'stretches matched by harmony',tr?C.green:C.warn]];
+   if(m.key)chips.push([`${m.key>0?'+':''}${m.key} semitone${Math.abs(m.key)===1?'':'s'}`,'the video is in another key',C.purple]);
+   tag('Song (harmony)',8,y2+13);tag('Video (harmony)',8,y2+lh+49);
+   chips.forEach((ch,i)=>alpha(seg(t,t2+1.3+i*.25,.35),()=>{const x=10+i*190,yy=y2+2*lh+44;box(x,yy,180,36,8,'#1b1e28',ch[2]);txt(ch[0],x+9,yy+15,ch[2],'600 12px '+FB);txt(ch[1],x+9,yy+30,C.dim,'11px '+FB)}))}}
+ else{const two=[['First repair',f,kept==='first'],['Chord repair',c.second,kept==='chords']],cw=(W-30)/2;
+  two.forEach((it,i)=>{const q=seg(t,.3+i*.3,.4);alpha(q,()=>{const x=10+i*(cw+10),yy=y2,o=it[1];box(x,yy,cw,88,10,'#1b1e28',it[2]?C.green:'#3a3f4e');
+   txt(it[0],x+12,yy+20,it[2]?C.green:C.dim,'600 12px '+FB);if(it[2])pillC('kept',x+cw-10,yy+6,C.green,'right');
+   if(o&&o.counted){txt(`${o.landed} of ${o.counted}`,x+12,yy+52,C.ink,'500 22px '+FM);if(o.score&&o.score.kind==='stars')drawStars(o.score,x+cw-62,yy+46,13);else drawScore(o.score,x+cw-62,yy+46,110)}
+   else txt(i===1&&c.changed===false?'found nothing to change':'could not be checked',x+12,yy+52,C.dim,'13px '+FB);
+   txt('sections line up',x+12,yy+72,C.dim,'11px '+FB)})});
+  const sb=c.second&&c.second.counted?c.second:null;
+  const line=kept==='chords'?'Matching by chords lined up more of the song, so that result was kept.':
+   kept==='first'?(sb?'The chord repair was not better, so the first repair was kept.':'The chord repair did not give a usable result, so the first repair was kept.'):
+   (sb?'The chord repair was not better either, so the video was put back as it was.':'The chord repair did not give a usable result either, so the video was put back as it was.');
+  alpha(seg(t,1,.4),()=>txt(line,10,y2+112,kept==='chords'?C.green:C.warn,'12px '+FB));if(kept==='chords')ring(W*.75,y2+44,seg(t,.9,.9),C.green,90)}
+ return !res&&!m}
+const SCENES={verify,sync,repair,flip,dl,fix:fixScene,chords:chordsScene};
+
+// ---- 3.2.0 the stage stays with its song: going back to a song shows its last panel, finished (or live while its
+// job runs), from this page's memory or the saved results (the check's windows, the last Sync / Repair / Fix data)
+function closedMap(){try{return JSON.parse(localStorage.getItem('rs3-gax')||'{}')||{}}catch(_){return {}}}
+function fromCheck(s){const c=s.check_full;if(!c||s.stale||!c.at)return null;const vf=c.verify_full||{},rows=vf.windows_detail||[];if(!rows.length)return null;
+ const rs=rows.map(r=>[+r[0],+r[1],+r[2],!!r[3]]).sort((a,b)=>a[0]-b[0]);const bad=rs.filter(r=>!r[3]);const weak=(bad.length?bad:rs).reduce((m,r)=>Math.abs(r[1])>Math.abs(m[1])?r:m,(bad.length?bad:rs)[0]);
+ const o=s.check_prev,orows=o&&o.windows_detail;
+ if(!s.anchored_stamp&&orows&&orows.length&&Math.abs((o.until||0)-c.at)<30)return {kind:'flip',song:s.name,at:c.at,d:{was:orows.map(r=>[+r[0],+r[1],+r[2],!!r[3]]).sort((a,b)=>a[0]-b[0]),now:rs,swas:o.score,snow:s.score},dur:3.2,len:(s.facts||{}).song_len,title:'Before and after'};
+ return {kind:'verify',song:s.name,at:c.at,d:{rows:rs,score:s.score},dur:3.4,len:(s.facts||{}).song_len,weak}}
+function fromSaved(s){const p=s.panel;if(!p||!p.d||!SCENES[p.kind])return null;const sc={kind:p.kind,song:s.name,at:p.at,d:p.d,status:p.status,dur:p.kind==='sync'?3:1,title:p.title||(p.kind==='repair'?'Repair':null)};return sc}
+function restore(s){const cl=closedMap()[s.name]||0;const c=[];const mem=GA.by[s.name];if(mem&&GA.running[s.name])c.push(mem);
+ const a=fromSaved(s),b=fromCheck(s);if(a)c.push(a);if(b)c.push(b);const best=c.filter(x=>(x.at||0)>cl).sort((x,y)=>(y.at||0)-(x.at||0))[0];
+ if(!best)return;best.t0=now()-999;if(best.kind==='fix'&&best.d.passes&&best.d.passes.length)best.passT=-999;GA.sc=best;GA.next=null;paint()}
+
 
 // ---- hooks from app.js
 // every job poll: start Sync / Repair for the open song, keep Repair's encode progress live
-window.gaJobs=function(jobs,srvNow){if(!GA.init){GA.init=true;for(const j of jobs){const a=j.anim;if(!a)continue;if(a.sync)GA.seen['s'+j.id]=a.sync.seq;if(a.repair&&j.status!=='running')GA.seen['r'+j.id]=a.repair.seq;if(a.dl&&j.status!=='running')GA.seen['d'+j.id]=1}}
- if(!on())return;
+window.gaJobs=function(jobs,srvNow){if(!GA.init){GA.init=true;for(const j of jobs){const a=j.anim;if(!a)continue;if(a.sync)GA.seen['s'+j.id]=a.sync.seq;if(a.repair&&j.status!=='running')GA.seen['r'+j.id]=a.repair.seq;if(a.fix&&j.status!=='running')GA.seen['f'+j.id]=a.fix.seq;if(a.chords&&j.status!=='running')GA.seen['c'+j.id]=a.chords.seq;if(a.dl&&j.status!=='running')GA.seen['d'+j.id]=1}}
+ GA.running={};for(const j of jobs)if(j.song&&j.status==='running'&&j.anim)GA.running[j.song]=1;
  for(const j of jobs){const a=j.anim;if(!a)continue;
   if(!j.song)continue;const here=S.view==='work'&&S.sel===j.song||(typeof AE!=='undefined'&&AE.open&&AE.name===j.song);
-  if(a.sync&&GA.seen['s'+j.id]!==a.sync.seq){GA.seen['s'+j.id]=a.sync.seq;if(here&&srvNow-a.sync.at<8)begin('sync',j.song,a.sync,{dur:3})}
+  if(a.sync&&GA.seen['s'+j.id]!==a.sync.seq){GA.seen['s'+j.id]=a.sync.seq;begin('sync',j.song,a.sync,{dur:3,at:a.sync.at,job:j.id,away:!(here&&srvNow-a.sync.at<8)})}
+  if(a.fix){const r=a.fix;if(GA.seen['f'+j.id]!==r.seq){const first=GA.seen['f'+j.id]==null;GA.seen['f'+j.id]=r.seq;const s0=GA.by[j.song];
+    if(s0&&s0.kind==='fix'&&s0.job===j.id){s0.d=r;s0.status=j.status;if(GA.sc===s0)paint()}
+    else begin('fix',j.song,r,{job:j.id,live:true,dur:1,at:r.at,status:j.status,away:!(here&&(first?srvNow-r.at<8:true))})}
+   else{const s0=GA.by[j.song];if(s0&&s0.kind==='fix'&&s0.job===j.id&&(s0.status!==j.status||s0.d.enc!==r.enc)){s0.d=r;s0.status=j.status;s0.live=j.status==='running';if(GA.sc===s0)paint()}}}
   if(j.kind==='download'&&a.dl){const r=a.dl;if(!GA.seen['d'+j.id]){GA.seen['d'+j.id]=1;if(here&&j.status==='running')begin('dl',j.song,r,{job:j.id,live:true,dur:1,status:j.status})}
    else{const s=GA.sc&&GA.sc.kind==='dl'&&GA.sc.job===j.id?GA.sc:GA.next&&GA.next.kind==='dl'&&GA.next.job===j.id?GA.next:null;if(!s)continue;s.d=r;s.status=j.status;if(j.status!=='running'&&s.live){s.live=false;s.keep=20000}paint()}}
-  if(a.repair){const r=a.repair;if(GA.seen['r'+j.id]!==r.seq){GA.seen['r'+j.id]=r.seq;if(here){const late=srvNow-r.at>4;begin('repair',j.song,r,{job:j.id,live:true,title:j.kind==='anchorrepair'?'Repair with anchors':'Repair',dur:1});if(late&&GA.sc&&GA.sc.job===j.id)GA.sc.t0=now()-999}}
-   else if(GA.sc&&GA.sc.kind==='repair'&&GA.sc.job===j.id){const s=GA.sc;const ch=s.d.enc!==r.enc||s.status!==j.status;s.d=r;s.status=j.status;if(j.status!=='running'&&s.live){s.live=false;s.keep=20000}if(ch)paint()}}}};
+  if(a.repair){const r=a.repair;if(GA.seen['r'+j.id]!==r.seq){GA.seen['r'+j.id]=r.seq;const late=srvNow-r.at>4;begin('repair',j.song,r,{job:j.id,live:true,at:r.at,status:j.status,title:j.kind==='anchorrepair'?'Repair with anchors':a.chords&&a.chords.seq<r.seq?'Repair by chords':'Repair',dur:1,away:!here});if(late&&GA.sc&&GA.sc.job===j.id)GA.sc.t0=now()-999}
+   else if(GA.by[j.song]&&GA.by[j.song].kind==='repair'&&GA.by[j.song].job===j.id){const s=GA.by[j.song];const ch=s.d.enc!==r.enc||s.status!==j.status;s.d=r;s.status=j.status;if(j.status!=='running'&&s.live){s.live=false;s.keep=20000}if(ch&&GA.sc===s)paint()}}
+  if(a.chords&&!(S.song&&S.song.name===j.song&&S.song.anchored_stamp)){const c=a.chords;if(GA.seen['c'+j.id]!==c.seq){const first=GA.seen['c'+j.id]==null;GA.seen['c'+j.id]=c.seq;
+    if(a.repair&&a.repair.seq>c.seq&&c.stage!=='result')continue;     // the second repair's own animation is playing
+    const s0=GA.by[j.song];if(s0&&s0.kind==='chords'&&s0.job===j.id){s0.d=c;s0.status=j.status;if(GA.sc===s0)paint()}
+    else begin('chords',j.song,c,{job:j.id,live:true,dur:c.stage==='result'?2:3.4,at:c.at,status:j.status,away:!(here&&(first?srvNow-c.at<30:true))})}}}};
 // every panel render: keep the stage in place; a check that finished while the panel was open plays Verify
-window.gaPanel=function(s){if(!s||!on()){return}const c=s.check_full;const at=c&&c.at;
+window.gaPanel=function(s){if(!s){return}const c=s.check_full;const at=c&&c.at;
  if(!(s.name in GA.vseen)){GA.vseen[s.name]=at;}else if(at&&at!==GA.vseen[s.name]){GA.vseen[s.name]=at;const vf=c.verify_full||{},rows=vf.windows_detail||[];
   if(rows.length&&S.now-at<(window.__gaAge||60)){const rs=rows.map(r=>[+r[0],+r[1],+r[2],!!r[3]]).sort((a,b)=>a[0]-b[0]);const bad=rs.filter(r=>!r[3]);
    const weak=(bad.length?bad:rs).reduce((m,r)=>Math.abs(r[1])>Math.abs(m[1])?r:m,(bad.length?bad:rs)[0]);
    const o=s.check_prev,orows=o&&o.windows_detail;
-   if(orows&&orows.length&&Math.abs((o.until||0)-at)<30)begin('flip',s.name,{was:orows.map(r=>[+r[0],+r[1],+r[2],!!r[3]]).sort((a,b)=>a[0]-b[0]),now:rs,vwas:o.verdict,vnow:c.verdict||vf.verdict},{dur:3.2,len:(s.facts||{}).song_len,title:'Before and after'});
-   else begin('verify',s.name,{rows:rs,verdict:c.verdict||vf.verdict},{dur:3.4,len:(s.facts||{}).song_len,weak})}}
- if(GA.sc&&GA.sc.song===s.name)paint()};
-window.gaSync=function(){const cb=document.getElementById('gaAnim');if(cb)cb.checked=on();if(!on())hide()};
+   if(!s.anchored_stamp&&orows&&orows.length&&Math.abs((o.until||0)-at)<30)begin('flip',s.name,{was:orows.map(r=>[+r[0],+r[1],+r[2],!!r[3]]).sort((a,b)=>a[0]-b[0]),now:rs,swas:o.score,snow:s.score},{dur:3.2,len:(s.facts||{}).song_len,title:'Before and after',at});
+   else begin('verify',s.name,{rows:rs,score:s.score},{dur:3.4,len:(s.facts||{}).song_len,weak,at})}}
+ if(GA.sc&&GA.sc.song===s.name){const k=GA.sc.kind;if((k==='verify'||k==='flip')&&s.stale){hide();return}if(k!=='verify'&&k!=='flip'&&k!=='dl'&&!GA.running[s.name]&&!s.panel&&!(s.check_full&&s.check_full.at>=(GA.sc.at||0))){hide();return}paint()}
+ else restore(s)};
+window.gaSync=function(){const cb=document.getElementById('gaAnim');if(cb)cb.checked=on();if(!on()){if(GA.sc){GA.sc.t0=now()-999;GA.next=null;paint()}}};
 document.addEventListener('DOMContentLoaded',()=>window.gaSync());
 window.__ga=GA;   // for the headless tests
 })();

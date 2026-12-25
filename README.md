@@ -17,7 +17,7 @@ This is an unofficial fan project, not affiliated with Clone Hero, YARG or their
 
 ## What it does
 
-- **Sync:** finds the delay, sets `video_start_time`, and gives a verdict: Excellent, Good, Fair, Poor or Unverified. If the result is below Good, it tries to repair the video and keeps the repair only if it helped.
+- **Sync:** finds the delay, sets `video_start_time`, and scores it: one to five stars, five gold stars for a near-perfect match, or `?` when it can't tell. Below four stars, it tries to repair the video and keeps the repair only if it helped.
 - **Preview:** a short clip or the full song with the video at its delay, so you can judge by eye and ear.
 - **Find videos:** searches YouTube for songs with no video and ranks the results. You choose which one to download.
 - **Anchor editor:** for difficult videos. You mark spots where the video matches the song, and the video is repaired around them. It opens with only play, drag and set anchor; **More tools** adds the rest.

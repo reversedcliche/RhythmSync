@@ -40,6 +40,7 @@ import gui2_safe as safe
 import gui2_rules as rules   # noqa: E402
 import gui2_audio as au   # noqa: E402
 import con_support as cs   # noqa: E402  (Rock Band CONs)
+import gui2_score as sco   # noqa: E402  (star scores, Anchored stamp)
 import gui2_setup   # noqa: E402
 import gui2_add   # noqa: E402  (Browse, dropped songs, noticing new songs)
 import gui2_update   # noqa: E402
@@ -63,7 +64,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.6.0"
+GUI_VERSION = "3.7.0"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -121,6 +122,56 @@ def _ini_get(folder, key):
     except OSError:
         pass
     return None
+
+
+# 3.2.0: fine-tune: one steady shift of the whole song, read off the check's own note-onset windows (the same
+# windows the score is made of). Tested on copies shifted by a known 20 / 40 ms: the
+# windows' median miss followed the shift to within 0.1-4 ms; the delay curve's "shifted" figure can sit ~16 ms off
+# where the onset check is right, so the curve alone never changes a delay.
+TUNE_MIN_MS = 10.0          # smaller shifts are left alone (and shown nowhere)
+TUNE_MAX_MAD = 8.0          # the lined-up windows agree with each other within this (no wobble)
+TUNE_MAX_DRIFT = 30.0       # and don't drift over the song
+TUNE_MIN_COUNTED, TUNE_MIN_SHARE = 10, 0.85
+
+
+def tune_shift(verify):
+    """{'ms': the correction to add to song.ini, ...} when the check's windows show one steady shift worth
+    correcting; else None."""
+    v = verify or {}
+    rows = v.get("windows_detail") or []
+    landed = [float(r[1]) for r in rows if len(r) > 3 and r[3]]
+    if len(rows) < TUNE_MIN_COUNTED or len(landed) < TUNE_MIN_SHARE * len(rows):
+        return None
+    landed.sort()
+    med = landed[len(landed) // 2] if len(landed) % 2 else (landed[len(landed) // 2 - 1] + landed[len(landed) // 2]) / 2
+    dev = sorted(abs(x - med) for x in landed)
+    mad = dev[len(dev) // 2]
+    if mad > TUNE_MAX_MAD or abs(float(v.get("drift_ms") or 0)) > TUNE_MAX_DRIFT or abs(med) < TUNE_MIN_MS:
+        return None
+    return {"ms": round(med, 1), "mad": round(mad, 1), "landed": len(landed), "counted": len(rows)}
+
+
+def tool_wrote_delay(folder):
+    """True when song.ini's delay is the tool's own last measured value (not one typed in by hand)."""
+    ini = _float(_ini_get(folder, "video_start_time"))
+    try:
+        r = (json.loads((Path(folder) / ".yarg_sync.json").read_text(encoding="utf-8")).get("result") or {})
+        return ini is not None and r.get("offset_ms") is not None and abs(float(r["offset_ms"]) - ini) < 0.05
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def write_delay(folder, ms):
+    """Write video_start_time (bytes kept as they are otherwise); the earlier song.ini -> song.ini.before-tune."""
+    p = Path(folder) / "song.ini"
+    raw = p.read_bytes()
+    new, n = re.subn(rb"(?m)^(\s*video_start_time\s*=)[^\r\n]*", lambda m: m.group(1) + f" {ms:.2f}".encode(), raw)
+    if n != 1:
+        raise ValueError("song.ini has no single video_start_time line")
+    shutil.copy2(str(p), str(p.with_name("song.ini.before-tune")))
+    tmp = p.with_name("song.ini.tuning")
+    tmp.write_bytes(new)
+    tmp.replace(p)
 
 
 def _float(v):
@@ -404,6 +455,7 @@ def song_info(app, name, full=False):
         "blocked": bool(cur(sy) and sy.get("outcome") == "blocked"),
         "sync_note": sy.get("note") if cur(sy) else None,
         "stuck": st.get("stuck") if cur(st.get("stuck")) else None,
+        "tried": sorted(tried(folder, st)) if has_video else [],
         "ear_note": st.get("ear_note") if cur(st.get("ear_note")) else None,
         "locked": st.get("novideo_locked"),
         "alt_video": (lambda a: a.name if a else None)(alt_video(folder)) if not has_video else None,
@@ -428,11 +480,23 @@ def song_info(app, name, full=False):
         info["verdict"] = "Unverified"
     else:
         info["verdict"] = None
+    # 3.2.0: the Anchored stamp (current video + delay made by Repair with anchors) and the star score
+    info["anchored_stamp"] = bool(has_video and sco.is_anchored(folder, sig["video"], info["delay_ms"]))
+    if info.get("stuck") and info.get("tried"):        # 3.2.0: never suggest again what was tried on this video
+        info["stuck"] = rules.adjust_for_tried(info["stuck"], info["tried"])
+    info["score"] = (sco.score(info["verdict"], (chk or {}).get("windows"), (chk or {}).get("miss_ms"),
+                               info["anchored_stamp"]) if has_video else None)
     info["bucket"], info["next"] = classify(info)
+    info["tune"] = None
+    if (chk and not stale and has_video and not info["anchored_stamp"] and not info["ear"]
+            and not info["audio_stripped"]):
+        t_ = tune_shift(chk.get("verify_full"))
+        if t_ and tool_wrote_delay(folder):
+            info["tune"] = t_
     if full:
+        info["undo_tune"] = bool(st.get("tune") and st["tune"].get("sig") == sig)
         info["folder"] = str(folder)
         info["sig"] = sig
-        info["tried"] = sorted(tried(folder, st)) if has_video else []
         info["facts"] = {
             "video_start_time": sig["ini"], "resolution": resolution(folder),
             "source": (folder / "video_source.txt").read_text(encoding="utf-8", errors="replace").strip()
@@ -449,7 +513,12 @@ def song_info(app, name, full=False):
             if b["name"] in info["leftovers"]:
                 b["kind"] = "undone version (kept by Undo)"
         info["check_full"] = chk
-        info["check_prev"] = st.get("check_prev")
+        cp = st.get("check_prev")
+        if cp:
+            cp = dict(cp, score=sco.score(cp.get("verdict"), cp.get("windows"), cp.get("miss_ms"), bool(cp.get("anchored"))))
+        info["check_prev"] = cp
+        pn = st.get("panel")                    # 3.2.0: shown again only while the video and delay are the same
+        info["panel"] = pn if pn and pn.get("sig") == sig else None
         info["guided"] = st.get("guided")
         info["guided_hints"] = st.get("guided_hints")
         info["history"] = st.get("history", [])[-30:]
@@ -472,6 +541,38 @@ def song_info(app, name, full=False):
         info["has_backup"] = any(re.fullmatch(r"video\.(orig|originaltiming)\d*\.mp4", b["name"]) for b in info["backups"])
         info["clips_made"] = [c for c in st.get("clips_made", []) if (prev / c["file"]).is_file()]
     return info
+
+
+def _last_repair_view(f, st):
+    """3.2.0: the editor's 'Last anchor repair' line, with star texts; the repaired version shows as Anchored."""
+    ar = st.get("anchor_repair") or {}
+    if ar.get("sig") != video_sig(f)["video"]:
+        return None
+    ar = dict(ar)
+    for k in ("before", "after"):
+        x = ar.get(k) or {}
+        ar[k] = dict(x, text=sco.word_text(x.get("verdict"), x.get("windows")))
+    if ar.get("changed") and not ar.get("refused"):
+        ar["after"]["text"] = "Anchored"
+    if ar.get("warning"):          # the tool's warning quotes check verdicts: keep its first clause only
+        w = str(ar["warning"])
+        if re.search(r"\b(Excellent|Good|Fair|Poor)\b", w):
+            ar["warning"] = w.split(":")[0].strip().rstrip(".") + "."
+    return ar
+
+
+def _scored_summary(summ):
+    """3.2.0: summaries saved before the stars have only verdict words: give their rows a score from the word
+    (Excellent shows as 5 stars, not gold; Poor without a count as 1 star). Nothing is written back."""
+    if not any("after_score" not in r for r in summ.get("rows") or []):
+        return summ
+    out = dict(summ, rows=[])
+    for r in summ.get("rows") or []:
+        r = dict(r)
+        r.setdefault("before_score", sco.score(r.get("before")))
+        r.setdefault("after_score", sco.score(r.get("after")))
+        out["rows"].append(r)
+    return out
 
 
 def _found(st, folder=None, title="", artist=""):
@@ -528,6 +629,8 @@ def classify(info):
         return "novideo", "Find a video"
     if info.get("ear_note"):
         return "needs", "You marked it: " + str(info["ear_note"].get("reason") or "sounds off")
+    if info.get("anchored_stamp"):                       # lined up by hand with anchors: ready, no score
+        return "ready", "Finish"
     chk = info.get("check")
     v = (chk or {}).get("verdict")
     stuck = info.get("stuck")
@@ -696,8 +799,64 @@ def _anim_line(job, line):
         a["sync"]["written"] = d.get("action")
     elif k == "plan":
         a["repair"] = dict(d, at=time.time(), seq=a["seq"], enc=0.0)
+        a["_enc"] = "repair"
+    elif k == "fix":                                  # 3.2.0: Fix's stages (tool 1.27.16)
+        stg = d.get("stage")
+        if stg == "measured" or not a.get("fix"):
+            a["fix"] = dict(d, at=time.time(), seq=a["seq"], enc=0.0, passes=[], status="running")
+        f = a["fix"]
+        f["seq"], f["stage"] = a["seq"], stg
+        if stg == "pass":
+            f["passes"].append({"n": d.get("n"), "speed_pct": d.get("speed_pct"), "direction": d.get("direction"),
+                                "slope": d.get("slope")})
+            f["enc"] = 0.0
+            a["_enc"] = "fix"
+        elif stg == "remeasured":
+            f["after"] = {k_: d.get(k_) for k_ in ("offset_ms", "drift_ms", "mismatch", "n_agree", "n_points", "points")}
+        elif stg in ("refused", "nothing"):
+            f["status"], f["why"] = stg, d.get("why")
+        elif stg == "done":
+            f["status"], f["new_ms"], f["residual_ms"] = "done", d.get("offset_ms"), d.get("drift_ms")
+    elif k == "chords":                               # 3.2.0: the chord fallback's stages (tool 1.27.16)
+        stg = d.get("stage")
+        if stg == "why":
+            a["chords"] = {"via": "repair", "stage": "why", "status": "running", "at": time.time(), "seq": a["seq"],
+                           "first": _chords_side(d), "repaired": d.get("repaired")}
+        c = a.get("chords")
+        if c is None:
+            return
+        c["seq"] = a["seq"]
+        if stg == "match" and c.get("match"):
+            pass                                      # the repaired video's re-measure: the first match is the one shown
+        elif stg == "match":
+            c["match"] = {k_: d.get(k_) for k_ in ("key", "pts", "song_len", "video_len")}
+            c["stage"] = "match"
+        elif stg == "second":
+            c["second"] = _chords_side(d) if d.get("landed") is not None else None
+            c["changed"] = d.get("changed")
+            c["stage"] = "second"
+        elif stg == "result":
+            c["kept"], c["stage"], c["status"] = d.get("kept"), "result", "done"
+    elif k == "encode" and a.get("_enc") == "fix" and a.get("fix"):
+        a["fix"]["enc"] = d.get("frac")
     elif k == "encode" and a.get("repair"):
         a["repair"]["enc"] = d.get("frac")
+
+
+def _chords_side(d):
+    """3.2.0: one side of the chords animation (the first repair's check, or the chord repair's)"""
+    w = [d.get("landed") or 0, d.get("counted") or 0]
+    return {"landed": w[0], "counted": w[1], "verdict": d.get("verdict"), "miss_ms": d.get("miss_ms"),
+            "rows": d.get("rows") or [], "score": sco.score(d.get("verdict"), w, d.get("miss_ms"))}
+
+
+def _chords_side_of(res):
+    """the same from one of Sync's own checks"""
+    vf = (res or {}).get("verify") or {}
+    w = list(sco.windows_of(vf.get("windows")) or (0, 0))
+    return {"landed": w[0], "counted": w[1], "verdict": vf.get("verdict"), "miss_ms": vf.get("miss_ms"),
+            "rows": [[r[0], r[1], 0, bool(r[3])] for r in (vf.get("windows_detail") or [])][:400],
+            "score": sco.score(vf.get("verdict"), w, vf.get("miss_ms"))}
 
 
 # ---- 2.23.0: light waveforms (peaks) and album-art thumbnails for the animations, cached under tmp\ by file
@@ -803,7 +962,7 @@ def _dl_progress(job, line):
             pass
 
 
-CUT_HELPERS = {"hevc", "convertvideo", "anchorrepair", "anchoruse", "stripcover"}
+CUT_HELPERS = {"hevc", "convertvideo", "anchorrepair", "anchoruse", "stripcover", "setdelay"}
 
 
 def _changes_song(argv_tail):
@@ -1205,15 +1364,16 @@ class App:
     def new_batch(self, kind, names):
         self.batch_seq += 1
         bid = f"{kind}-{self.batch_seq}"
-        before = {}
+        before, before_sc = {}, {}
         for n in names:
             try:
                 i = song_info(self, n)
                 before[n] = i.get("verdict") or "Not checked"
+                before_sc[n] = i.get("score")
             except Exception:
                 before[n] = "?"
         self.batches[bid] = {"id": bid, "kind": kind, "songs": list(names), "started": time.time(),
-                             "before": before, "unclear": [], "done": set()}
+                             "before": before, "before_score": before_sc, "unclear": [], "done": set()}
         return bid
 
     # ---- running a job
@@ -1289,12 +1449,26 @@ class App:
                                             "started": job.started, "ended": job.ended,
                                             "log_tail": "".join(job.lines[-40:])[-4000:]})
             self.state.data["jobs"] = self.state.data["jobs"][-200:]
+        an = job.meta.get("anim") or {}
+        last = max((x for x in ("sync", "repair", "fix", "chords") if isinstance(an.get(x), dict)),
+                   key=lambda x: an[x].get("seq", 0), default=None)
+        if name and last:                                                       # 3.2.0: the song's last stage panel
+            try:
+                st["panel"] = {"kind": last, "d": an[last], "at": an[last].get("at"), "status": job.status,
+                               "title": ("Repair with anchors" if job.kind == "anchorrepair" else None),
+                               "sig": video_sig(self.working / name)}
+            except OSError:
+                pass
         if job.kind == "conimport":
             self.con_import_done(job)
         if job.kind == "check" and job.status == "done" and job.result:
             self.store_check(name, job.result)
             v = job.result.get("verify") or {}
-            job.meta["summary"] = f"{v.get('verdict')} {v.get('windows') or ''}".strip()
+            try:
+                i_ = song_info(self, name)
+                job.meta["summary"] = sco.text(i_.get("score"), v.get("windows"))
+            except Exception:
+                job.meta["summary"] = sco.word_text(v.get("verdict"), v.get("windows"), v.get("miss_ms"))
         if job.meta.get("bgprep"):                                              # 2.20.0
             if job.status == "failed":
                 st["bgprep_fail"] = {"source": _file_sig(anchor_source(self.working / name)), "step": job.meta["bgprep"],
@@ -1318,18 +1492,34 @@ class App:
         if job.kind == "anchorrepair" and job.result:
             st["anchor_repair"] = dict(job.result, at=int(time.time()), sig=video_sig(self.working / name)["video"])
             b4, af = job.result.get("before") or {}, job.result.get("after") or {}
+            if job.result.get("changed") and not job.result.get("refused"):
+                vs_ = video_sig(self.working / name)
+                try:
+                    sco.mark_anchored(self.working / name, vs_["video"], _float(vs_["ini"]))   # 3.2.0
+                except OSError as e:
+                    job.lines.append(f"\n(could not save the Anchored mark: {e})\n")
             if job.result.get("changed"):
                 self.queue_check(name)
-            job.meta["summary"] = (f"{b4.get('verdict')} → {af.get('verdict')}" if job.result.get("changed")
+            job.meta["summary"] = (f"{sco.word_text(b4.get('verdict'), b4.get('windows'))} → Anchored" if job.result.get("changed")
                                    else "nothing changed") + (" · anchors disagree with the audio" if job.result.get("warning") else "")
             if job.result.get("refused"):
                 job.meta["summary"] = ("built but not used: " if job.result.get("repaired_file") else "not repaired: ") \
                     + job.result["refused"]
+        if job.kind == "untune" and job.status == "done":                   # 3.2.0
+            st.pop("tune", None)
+            self.queue_check(name)
+            job.meta["summary"] = f"delay back at {(job.result or {}).get('delay_ms', 0):.2f} ms"
         if job.kind == "anchoruse" and job.status == "done":
             ar = st.get("anchor_repair") or {}
             ar.pop("repaired_file", None)
             ar["refused"] = None
             ar["used_anyway"] = int(time.time())
+            vs_ = video_sig(self.working / name)
+            ar["sig"] = vs_["video"]                    # 3.2.0: the video now in use is the anchor repair
+            try:
+                sco.mark_anchored(self.working / name, vs_["video"], _float(vs_["ini"]), "use it anyway")
+            except OSError as e:
+                job.lines.append(f"\n(could not save the Anchored mark: {e})\n")
             self.queue_check(name)
             job.meta["summary"] = f"anchor repair in use; delay {(job.result or {}).get('delay_ms', 0):.0f} ms"
         if job.kind == "hevc" and job.status == "done" and (job.result or {}).get("changed"):
@@ -1539,7 +1729,7 @@ class App:
                 i = song_info(self, n)
             except Exception:
                 continue
-            if not (i.get("verdict") in ("Poor", "Unverified") or i.get("stuck")):
+            if not (i.get("verdict") in ("Poor", "Unverified") or i.get("stuck")) or i.get("anchored_stamp"):
                 continue
             fp = i.get("fp") or {}
             if i.get("audio_stripped") or str(fp.get("verdict", "")).startswith("n/a"):
@@ -1562,7 +1752,7 @@ class App:
                 i = song_info(self, n)
             except Exception:
                 continue
-            if not i["has_video"] or i.get("verdict") not in ("Poor", "Unverified"):
+            if not i["has_video"] or i.get("verdict") not in ("Poor", "Unverified") or i.get("anchored_stamp"):
                 continue
             chk = st.get("check") or {}
             rs = []
@@ -1600,7 +1790,7 @@ class App:
             if not rs:
                 rs.append(("misses", f"{w or 'no'} measured spots line up"))
             rows.append({"name": n, "title": i["title"], "artist": i["artist"], "verdict": i.get("verdict"),
-                         "windows": w, "reasons": [{"k": k, "txt": t} for k, t in rs], "ear": i.get("ear"),
+                         "score": i.get("score"), "windows": w, "reasons": [{"k": k, "txt": t} for k, t in rs], "ear": i.get("ear"),
                          "bucket": i.get("bucket"), "checked": chk.get("at")})
         return rows
 
@@ -1609,7 +1799,10 @@ class App:
         old, sig = st.get("check"), video_sig(self.working / name)
         # 2.24.0: the check before a change to the video or the delay, kept small, for the Before-and-after animation
         if old and old.get("sig") != sig and (old.get("verify_full") or {}).get("windows_detail"):
+            ov = old.get("sig") or {}
             st["check_prev"] = {"verdict": old.get("verdict"), "at": old.get("at"), "sig": old.get("sig"),
+                                "windows": old.get("windows"), "miss_ms": old.get("miss_ms"),
+                                "anchored": sco.is_anchored(self.working / name, ov.get("video"), _float(ov.get("ini"))),
                                 "windows_detail": old["verify_full"]["windows_detail"], "until": int(time.time())}
         st["check"] = {"verdict": r["verify"].get("verdict"), "windows": r["verify"].get("windows"),
                        "miss_ms": r["verify"].get("miss_ms"), "drift_ms": r["verify"].get("drift_ms"),
@@ -1688,14 +1881,16 @@ class App:
         if _ini_get(f, "video_start_time") in (None, ""):
             plan.append({"key": "apply", "title": "Measure and apply", "tkind": "apply", "est": e("apply")})
         plan.append({"key": "verify", "title": "Check", "tkind": "verify", "est": e("verify")})
-        plan.append({"key": "fix1", "title": "Repair or Fix speed (if below Good)", "tkind": "repair", "est": e("repair")})
+        plan.append({"key": "fix1", "title": "Repair or Fix speed (if below 4 stars)", "tkind": "repair", "est": e("repair")})
         plan.append({"key": "verify2", "title": "Check again", "tkind": "verify", "est": e("verify")})
-        plan.append({"key": "chords", "title": "Repair by chords (if still below Good)", "tkind": "chords",
+        plan.append({"key": "chords", "title": "Repair by chords (if still below 4 stars)", "tkind": "chords",
                      "est": e("chords")})
         plan.append({"key": "verify3", "title": "Check again", "tkind": "verify", "est": e("verify")})
+        plan.append({"key": "tune", "title": "Fine-tune the delay (if the whole song is shifted)", "tkind": "verify",
+                     "est": e("verify")})
         for p in plan:
             p["status"] = "pending"
-            p["cond"] = p["key"] in ("fix1", "verify2", "chords", "verify3")   # only if still below Good
+            p["cond"] = p["key"] in ("fix1", "verify2", "chords", "verify3", "tune")   # only if still below Good
         return plan
 
     def run_sync(self, job):
@@ -1746,7 +1941,7 @@ class App:
 
         def vtxt(res):
             v = (res or {}).get("verify") or {}
-            return f"{v.get('verdict')} {v.get('windows', '')}".strip()
+            return sco.word_text(v.get("verdict"), v.get("windows"), v.get("miss_ms"))
 
         def check():
             rc, res = run_sub(job, [ME, "--helper", "check", str(f)])
@@ -1755,6 +1950,62 @@ class App:
                 self.state.save()
                 return res
             return None
+
+        def tune(best, hist_, wrote=True):
+            """3.2.0: one steady shift over the whole song: correct the delay by it and check ONCE; keep the better."""
+            if not best or stopped():
+                return best
+            st_ = self.state.song(name)
+            vs_ = video_sig(f)
+            if st_.get("ear") or sco.is_anchored(f, vs_["video"], _float(vs_["ini"])):
+                return best
+            ts = tune_shift(best.get("verify"))
+            if not ts or not (tool_wrote_delay(f) or wrote and "apply" in plan):
+                return best
+            ini0 = _float(_ini_get(f, "video_start_time"))
+            if ini0 is None:
+                return best
+            new = round(ini0 + ts["ms"], 2)
+            if "tune" in plan:
+                begin("tune", f"Fine-tune the delay ({ts['ms']:+.0f} ms)")
+            log(f"The whole song is shifted by {ts['ms']:+.1f} ms ({ts['landed']} of {ts['counted']} windows agree "
+                f"within {ts['mad']:.1f} ms): delay {ini0:.2f} -> {new:.2f} ms, then one check.")
+            tok = safe.begin(f)                      # the new delay and its check are one step
+            try:
+                write_delay(f, new)
+            except (OSError, ValueError) as e:
+                safe.rollback(tok)
+                log(f"Could not write the fine-tuned delay: {e}")
+                if "tune" in plan:
+                    end("tune", "done", "not written")
+                return best
+            res = check()
+            m0 = (best.get("verify") or {}).get("miss_ms")
+            m1 = ((res or {}).get("verify") or {}).get("miss_ms")
+            if res and score(res) >= score(best) and m1 is not None and (m0 is None or m1 < m0):
+                st_["tune"] = {"prev_ms": ini0, "new_ms": new, "ms": ts["ms"], "at": int(time.time()), "sig": video_sig(f)}
+                msg = f"Fine-tuned the delay by {ts['ms']:+.0f} ms"
+                log(f"{msg}: {vtxt(best)} -> {vtxt(res)}. Keeping it.")
+                if "tune" in plan:
+                    end("tune", "done", f"{ts['ms']:+.0f} ms, {vtxt(res)}")
+                steps.append({"step": "fine-tune", "result": f"{ts['ms']:+.1f} ms, {vtxt(res)}", "prev_ms": ini0, "new_ms": new})
+                hist_.append(f"{msg} -> {vtxt(res)}")
+                safe.end(tok)
+                return res
+            back = safe.rollback(tok)
+            if stopped() or not back:
+                self.store_check(name, best)
+                if "tune" in plan:
+                    end("tune", "stopped" if stopped() else "failed")
+                log("Stopped: the delay is as it was." if back else
+                    "Another program has song.ini open: the delay is put back the next time RhythmSync starts.")
+                return best
+            log(f"Fine-tuning didn't check better ({vtxt(res) if res else 'check failed'}): the delay is back at {ini0:.2f} ms.")
+            self.store_check(name, best)
+            if "tune" in plan:
+                end("tune", "done", "not better, delay put back")
+            steps.append({"step": "fine-tune", "result": "not better, put back"})
+            return best
 
         def finish(outcome, note, before=None, after=None):
             st = self.state.song(name)
@@ -1814,7 +2065,7 @@ class App:
                 out = "".join(job.lines[n0:]).lower()
                 if "speed mismatch with drift" in out:
                     cause, tries = "a speed mismatch (the video runs at a slightly different speed)", \
-                        [("fix", [], "Fix (speed)")]
+                        [("fix", [], "Fix speed")]
                 elif "low confidence" in out:
                     cause, tries = "low confidence (the video's audio matches the song only weakly)", \
                         [("repair", [], "Repair"), ("repair", ["--chords"], "Repair by chords")]
@@ -1860,6 +2111,13 @@ class App:
         end("verify", "done", start)
         steps.append({"step": "verify", "result": start, "secs": round(time.time() - t0)})
         if score(best)[0] >= 3:
+            t_hist = []
+            best = tune(best, t_hist, wrote="apply" in plan)
+            if stopped():
+                return finish("stopped", "Stopped by you.")
+            if t_hist:
+                start2 = vtxt(best)
+                return finish("good", f"{start} ; {t_hist[0]} ; final {start2}.", start, start2)
             if "apply" in plan and "written by" in str(plan["apply"].get("result", "")):
                 return finish("good", f"No delay → {plan['apply']['result'].split(', ', 1)[1].split(' because')[0]} "
                                       f"set it → {start}.", "No delay", start)
@@ -1868,7 +2126,7 @@ class App:
             return finish("good", f"{start}: already good, nothing changed.", start, start)
         shape = best.get("shape")
         attempts = [("fix1", "verify2", "fix", [],
-                     "Fix (retime: the curve is a steady drift)" if shape == "steady drift" else
+                     "Fix speed (the video drifts steadily)" if shape == "steady drift" else
                      f"Repair (the curve has {shape or 'no clear shape'})")]
         if shape == "steady drift":
             plan["fix1"]["tkind"] = "fix"
@@ -1877,11 +2135,17 @@ class App:
             attempts[0] = ("fix1", "verify2", "repair", [], attempts[0][4])
         attempts.append(("chords", "verify3", "repair", ["--chords"], "Repair by chords"))
         hist_ = [start]
+        first_kept = False
         for key, vkey, cmd, args, title in attempts:
             if score(best)[0] >= 3:
                 break
             before_sig = video_sig(f)
             tok = safe.begin(f)                 # the repair, its check and the decision to keep it are one step
+            if key == "chords":          # 3.2.0: the chords animation: why the second try (Sync's own check)
+                an_ = job.meta.setdefault("anim", {})
+                an_["seq"] = an_.get("seq", 0) + 1
+                an_["chords"] = {"via": "sync", "stage": "why", "status": "running", "at": time.time(),
+                                 "seq": an_["seq"], "first": _chords_side_of(best), "repaired": first_kept}
             begin(key, title)
             t = time.time()
             rc, _ = run_sub(job, [str(TOOL), "--folder", str(f), cmd] + au.song_args(f) + args)
@@ -1889,7 +2153,15 @@ class App:
                 end(key, "stopped")
                 return cut(tok)
             short = title.split(" (")[0]
+            def chords_end(res_, kept_):
+                c_ = (job.meta.get("anim") or {}).get("chords")
+                if key != "chords" or not c_:
+                    return
+                job.meta["anim"]["seq"] += 1
+                c_.update(second=_chords_side_of(res_) if res_ else None, changed=res_ is not None,
+                          kept=kept_, stage="result", status="done", seq=job.meta["anim"]["seq"])
             if video_sig(f) == before_sig:
+                chords_end(None, "first" if first_kept else "neither")
                 log("No change was made (the tool refused or found nothing to do; see above).")
                 end(key, "done", "no change")
                 plan[vkey]["status"] = "skipped"
@@ -1910,9 +2182,12 @@ class App:
                 steps.append({"step": title, "result": f"kept, {vtxt(res)}", "secs": round(time.time() - t)})
                 hist_.append(f"{short} -> {vtxt(res)} (kept)")
                 best = res
+                chords_end(res, "chords")
+                first_kept = True
                 safe.end(tok)
             else:
                 got = vtxt(res) if res else "verify failed"
+                chords_end(res, "first" if first_kept else "neither")
                 end(vkey, "done", f"{got}: not better, undoing")
                 log(f"\n=== Undo {short.lower()} ({got} is not better than {vtxt(best)}) ===")
                 rc, _ = run_sub(job, [str(TOOL), "--folder", str(f), "restore"])
@@ -1930,11 +2205,14 @@ class App:
                     self.store_check(name, best)
                 else:
                     best = check() or best
+        best = tune(best, hist_)
+        if stopped():
+            return finish("stopped", "Stopped by you.")
         mins = (time.time() - t0) / 60
         note = " ; ".join(hist_) + f" ; final {vtxt(best)} ({mins:.1f} min)"
         if score(best)[0] >= 3:
             return finish("good", note, start, vtxt(best))
-        return finish("tried", note + ". Still below Good after everything Sync tries: your ear decides.",
+        return finish("tried", note + ". Still below 4 stars after everything Sync tries: watch the preview to decide.",
                       start, vtxt(best))
 
     # ---- batches (Sync all / Verify all / Finish): summary + capped auto-ask
@@ -1963,6 +2241,7 @@ class App:
             sy = st.get("sync") or {}
             rows.append({"name": n, "title": i["title"], "artist": i["artist"], "before": b["before"].get(n),
                          "after": i.get("verdict") or "Not checked", "bucket": i["bucket"],
+                         "before_score": (b.get("before_score") or {}).get(n), "after_score": i.get("score"),
                          "what": sy.get("note") if sy.get("at", 0) >= b["started"] else "",
                          "stuck": (i.get("stuck") or {}).get("reason"),
                          "stuck_tag": (i.get("stuck") or {}).get("tag"),
@@ -2023,7 +2302,7 @@ class App:
                 continue
             i = song_info(self, n)
             want = not i["has_video"] or (include_with_video and (
-                i.get("verdict") in ("Poor", "Fair") or i.get("stuck") or i.get("blocked")))
+                i.get("verdict") in ("Poor", "Fair") or i.get("stuck") or i.get("blocked")) and not i.get("anchored_stamp"))
             if not want:
                 continue
             if not again and (st.get("search") or {}).get("ranked") is not None and not st.get("search_error"):
@@ -2176,7 +2455,8 @@ class App:
             i = song_info(self, n)
             left = mv.leftovers(f)
             v = f / "video.mp4"
-            row = {"name": n, "title": i["title"], "artist": i["artist"], "verdict": i.get("verdict"), "ear": i.get("ear"),
+            row = {"name": n, "title": i["title"], "artist": i["artist"], "verdict": i.get("verdict"),
+                   "score": i.get("score"), "ear": i.get("ear"),
                    "ok": True, "notes": [], "confirm": False, "done": i["bucket"] == "done",
                    "has_video": i["has_video"], "sound": i["has_video"] and not i["audio_stripped"],
                    "video_len": _media_len(v) if i["has_video"] else None,
@@ -2207,9 +2487,10 @@ class App:
                 row["can_force_ms"] = m
                 row["notes"].append("no delay in song.ini yet: Sync it first"
                                     + (", use the measured delay" if m is not None else "") + ", or pick another video")
-            if row["ok"] and (row["sound"] or row.get("con")) and i.get("verdict") not in ("Excellent", "Good") and not i.get("ear"):
+            if row["ok"] and (row["sound"] or row.get("con")) and i.get("verdict") not in ("Excellent", "Good") and not i.get("ear") \
+                    and not i.get("anchored_stamp"):
                 row["confirm"] = True
-                row["notes"].append(f"{i.get('verdict') or 'Not checked'} and you haven't said it sounds right yet: listen first, or confirm it when you finish")
+                row["notes"].append(f"{sco.text(i.get('score'), (i.get('check') or {}).get('windows'))}, and you haven't said it sounds right yet: listen first, or confirm it when you finish")
         return out
 
     def queue_finish(self, names, trim, strip, clean, confirmed_extra=False):
@@ -2219,7 +2500,7 @@ class App:
         if not rows:
             raise ValueError("none of these songs can be finished yet")
         if any(r["confirm"] for r in rows) and not confirmed_extra:
-            raise ValueError("some songs are Fair or worse and you haven't said they sound right: confirm them first")
+            raise ValueError("some songs have 3 stars or fewer and you haven't said they sound right: confirm them first")
         bid = self.new_batch("finish", [r["name"] for r in rows])
         j = Job("finish", "", f"Finish {len(rows)} song{'' if len(rows) == 1 else 's'}", [],
                 {"act": "finish", "rows": rows, "batch": bid, "tkind": "finish",
@@ -2349,7 +2630,9 @@ class App:
         for the finished video, with its delay curve moved along."""
         st = self.state.song(name)
         a, b = _float(old["ini"]), _float(new["ini"])
-        for k in ("check", "sync"):
+        if sco.is_anchored(self.working / name, old["video"], a):
+            sco.mark_anchored(self.working / name, new["video"], b, "finished")
+        for k in ("check", "sync", "panel"):
             c = st.get(k)
             if not c or c.get("sig") != old:
                 continue
@@ -2698,7 +2981,9 @@ class BgPreviews:
             st_ = self.app.state.song(n)
             chk = st_.get("check") or {}
             verdict = chk.get("verdict") if chk.get("sig") == video_sig(f) else None
-            prio = 3 if (st_.get("ear") or verdict == "Excellent") else {"Good": 2, "Fair": 1}.get(verdict, 0)
+            vsf = video_sig(f)
+            prio = 3 if (st_.get("ear") or verdict == "Excellent"
+                         or sco.is_anchored(f, vsf["video"], _float(vsf["ini"]))) else {"Good": 2, "Fair": 1}.get(verdict, 0)
             name = clip_name("full", None, "full", False, preview_sig(f))
             if (f / "sync_preview" / name).is_file():
                 built += 1
@@ -4518,7 +4803,7 @@ class Handler(BaseHTTPRequestHandler):
                                 "settings": app.state.data["settings"],
                                 "cleanup": {"n": len(items), "bytes": sum(i["size"] for i in items),
                                             "safe_bytes": sum(i["size"] for i in items if i["safe"])},
-                                "summaries": app.state.data["summaries"][-3:]})
+                                "summaries": [_scored_summary(x) for x in app.state.data["summaries"][-3:]]})
             elif u.path == "/api/songs":
                 try:
                     app.con_scan()                       # new Rock Band CONs in the Working folder
@@ -4526,7 +4811,7 @@ class Handler(BaseHTTPRequestHandler):
                     print(f"could not look for CONs: {e}")
                 rows = [song_info(app, n) for n in list_songs(app.working)]
                 self.send_json({"working": str(app.working), "songs": rows,
-                                "summary": (app.state.data["summaries"] or [None])[-1],
+                                "summary": (lambda x: _scored_summary(x) if x else None)((app.state.data["summaries"] or [None])[-1]),
                                 "con_problems": app.con_problems()})
             elif u.path == "/api/song":
                 self.send_json(song_info(app, app.folder(q.get("name", "")).name, full=True))
@@ -4572,8 +4857,7 @@ class Handler(BaseHTTPRequestHandler):
                                 "suggest": {"at": sug.get("at"), "with_anchors": sug.get("with_anchors", 0),
                                             "items": [i for i in sug.get("items", []) if round(i["t"], 1) not in dismissed]},
                                 "delay_ms": _float(_ini_get(f, "video_start_time")),
-                                "last_repair": (st.get("anchor_repair") if (st.get("anchor_repair") or {}).get("sig")
-                                                == video_sig(f)["video"] else None),
+                                "last_repair": _last_repair_view(f, st),
                                 "audio": (anchor_audio_ready(f) or {}).get("files", []),
                                 "vocal": _vocal_view(st, src),
                                 "extra_audio": _extra_audio(f, src),
@@ -4606,7 +4890,7 @@ class Handler(BaseHTTPRequestHandler):
                         full = clip_name("full", None, app.mix(), sp[0]["compare"] if sp else False,
                                          preview_sig(app.working / n))
                         rows.append({"name": n, "title": i["title"], "artist": i["artist"],
-                                     "verdict": i["verdict"], "bucket": i["bucket"], "stuck": i.get("stuck"),
+                                     "verdict": i["verdict"], "score": i.get("score"), "bucket": i["bucket"], "stuck": i.get("stuck"),
                                      "spots": sp, "full_file": full, "full_ready": (f / full).is_file()})
                 self.send_json({"songs": rows, "clips": app.clips.status(), "mix": app.mix(), "view": app.view()})
             elif u.path == "/api/why":                 # 2.17.0
@@ -4615,7 +4899,7 @@ class Handler(BaseHTTPRequestHandler):
                 n = app.folder(q.get("name", "")).name
                 self.send_json({"steps": prep_steps(app, n), "bg": app.bgprep})
             elif u.path == "/api/summaries":
-                self.send_json({"summaries": app.state.data["summaries"]})
+                self.send_json({"summaries": [_scored_summary(x) for x in app.state.data["summaries"]]})
             else:
                 self.send_json({"error": "not found"}, 404)
         except ValueError as e:
@@ -5058,11 +5342,17 @@ class Handler(BaseHTTPRequestHandler):
         elif act == "repair-chords":
             j = app.queue_tool(name, "repair", ["--chords"], "Repair by chords", act, "chords")
         elif act == "fix":
-            j = app.queue_tool(name, "fix", [], "Fix (retime)", act, "fix")
+            j = app.queue_tool(name, "fix", [], "Fix speed", act, "fix")
         elif act == "trim":
             j = app.queue_tool(name, "trim", [], "Trim", act, "trim")
         elif act == "undo":
-            j = app.queue_tool(name, "restore", [], "Undo last change", act, "restore")
+            f = app.folder(name)
+            tn = app.state.song(f.name).get("tune")
+            if tn and tn.get("sig") == video_sig(f):          # 3.2.0: undo the fine-tune: the previous delay back
+                j = app._job("untune", name, "Undo the fine-tune", [ME, "--helper", "setdelay", str(f), str(tn["prev_ms"])],
+                             act, "restore")
+            else:
+                j = app.queue_tool(name, "restore", [], "Undo last change", act, "restore")
         elif act == "search":
             tmp = HERE / "tmp"
             tmp.mkdir(exist_ok=True)
@@ -5102,6 +5392,11 @@ def main():
             sys.exit(helper_anchorextra(sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else "vocals"))
         if mode == "anchoruse":
             sys.exit(helper_anchoruse(sys.argv[3]))
+        if mode == "setdelay":                     # 3.2.0: Undo of a fine-tune
+            write_delay(Path(sys.argv[3]), float(sys.argv[4]))
+            print(f"song.ini: video_start_time = {float(sys.argv[4]):.2f} (the delay before the fine-tune)")
+            print(RESULT_TAG + json.dumps({"delay_ms": float(sys.argv[4])}))
+            sys.exit(0)
         if mode == "hevc":
             sys.exit(helper_hevc(*sys.argv[3:5], auto="auto" in sys.argv[5:]))
         if mode == "convertvideo":

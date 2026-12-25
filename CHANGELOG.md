@@ -2,11 +2,12 @@
 
 The browser page and the sync tool (`yarg_sync.py`) have their own version numbers.
 
-## First release (page 3.6.0, tool 1.27.15)
+## First release (page 3.7.0, tool 1.27.16)
 
 - **Add songs:** choose folders with Browse, drop them on the window, or copy them into the Working folder. They are copied, and they show up by themselves. They can also be synced by themselves.
 - **Step by step:** each song's page shows which step it is at. Charts, numbers and rarer tools are behind an Advanced switch.
-- **Sync:** measures the delay between a music video and its song, writes it to `song.ini`, checks it across the whole song and gives a verdict.
+- **Sync:** measures the delay between a music video and its song, writes it to `song.ini`, and checks it across the whole song. When the whole song is off by the same small amount, it corrects the delay once.
+- **Star scores:** one to five stars show how well a video lines up, and five gold stars mean a near-perfect match. A `?` means the check couldn't tell. Songs you lined up by hand say Anchored instead. The song list can be sorted by title, artist or stars.
 - **Repair:** corrects videos that run at another speed, or that have scenes added or cut.
 - **Find a video:** searches YouTube, ranks the results and downloads the one you choose.
 - **Preview:** a 25-second clip or the full song, to judge by eye and ear.

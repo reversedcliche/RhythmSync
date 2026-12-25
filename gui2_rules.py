@@ -230,3 +230,47 @@ def rank_candidates(ranked, song_name, artist, song_len, rejected_urls, current_
     for x in out:
         x.pop("_key", None)
     return out
+# ---- 3.2.0: don't suggest again what was already tried on this video ---------------------------------------------
+TRIED_NAMES = {"repair": "Repair", "fix": "Fix speed", "chords": "Repair by chords"}
+
+
+def _mentions(text):
+    t = text or ""
+    out = set()
+    if re.search(r"chords", t, re.I):
+        out.add("chords")
+    if re.search(r"\bRepair\b(?! by chords)", t):
+        out.add("repair")
+    if re.search(r"\bFix\b", t):
+        out.add("fix")
+    return out
+
+
+def tried_line(tried):
+    names = [TRIED_NAMES[a] for a in ("repair", "fix", "chords") if a in tried]
+    if not names:
+        return ""
+    if len(names) == 1:
+        return f"{names[0]} was already tried on this video and didn't settle it"
+    both = "both " if len(names) == 2 else "all "
+    return f"{', '.join(names[:-1])} and {names[-1]} were {both}tried on this video and didn't settle it"
+
+
+def adjust_for_tried(r, tried):
+    """A stuck reason whose suggestion names Repair / Fix speed / Repair by chords already tried on this video: say so
+    and offer what's left (the anchor editor, another video, listening). Returns a new dict; r is not changed."""
+    if not r or not tried:
+        return r
+    m = _mentions(r.get("suggestion"))
+    done = m & set(tried)
+    if not done:
+        return r
+    left = [TRIED_NAMES[a] for a in ("repair", "fix", "chords") if a in m and a not in tried]
+    r = dict(r)
+    sug = tried_line(set(tried))
+    if left:
+        sug += "; " + " or ".join(left) + " may still help"
+    sug += "; line it up by hand in the anchor editor, pick another video, or judge by ear"
+    r["suggestion"] = sug[0].upper() + sug[1:]
+    r["tried"] = sorted(done)
+    return r

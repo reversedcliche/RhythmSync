@@ -12,7 +12,7 @@ const NAV_TIP={all:'Every song in the Working folder',novideo:'Songs that have n
 const VCOL={Excellent:'#5fd17a',Good:'#4fc4b5',Fair:'#f0c04a',Poor:'#ff7b72'};
 
 // ---- the menu
-function navCount(f){const sg=S.songs;if(!sg)return'';if(f==='why')return sg.filter(s=>s.bucket!=='done'&&s.bucket!=='locked'&&s.has_video&&(s.verdict==='Poor'||s.verdict==='Unverified')).length;return sg.filter(s=>inFilter(s,f)).length}
+function navCount(f){const sg=S.songs;if(!sg)return'';if(f==='why')return sg.filter(s=>s.bucket!=='done'&&s.bucket!=='locked'&&s.has_video&&!s.anchored_stamp&&(s.verdict==='Poor'||s.verdict==='Unverified')).length;return sg.filter(s=>inFilter(s,f)).length}
 function navItem(label,on,click,count,col,bx,tip){return `<a href="#" title="${esc(tip||'')}" class="nv${on?' on':''}" ${bx?`data-bx="${bx}"`:''} onclick="${click};return false"><span>${label}</span><span class="nc" ${col?`style="color:${col}"`:''}>${count===''||count==null?'':count}</span></a>`}
 function drawNav(){const n=$('#navlinks');if(!n)return;const v=S.view,f=S.filter,w=v==='work';
  let h=navItem('Overview',v==='home'||v==='summaries',"go('home')")+navItem('All songs',w&&f==='all',"S.filter='all';if(S.layout==='table')S.sel=null;go('work')",navCount('all'),'','',NAV_TIP.all);
@@ -34,13 +34,14 @@ function coverHtml(s,px){const t=(s.title||s.name||'?').replace(/^(the|a)\s+/i,'
 // ---- All songs
 const EMPTY={novideo:'Every song has a video.',needs:'Nothing to sync. A song comes here when it gets a new video.',found:'No search results are waiting. Use Search in Find a video.',locked:'None. To keep a song without a video, open it and choose More > No video wanted.',done:'No finished songs yet.'};
 function sortSongs(a){const rank={needs:0,ear:1,novideo:2,ready:3,locked:5,done:6};const k=S.sort;
- return a.slice().sort((x,y)=>k==='title'?String(x.title).localeCompare(String(y.title)):k==='recent'?(y.last_change||0)-(x.last_change||0):((rank[x.bucket]??4)-(rank[y.bucket]??4))||String(x.title).localeCompare(String(y.title)))}
+ const cmp=(p,q)=>String(p||'').localeCompare(String(q||''),undefined,{sensitivity:'base',numeric:true});
+ return a.slice().sort((x,y)=>k==='score'?((scoreRank(y)-scoreRank(x))||cmp(x.title,y.title)):k==='title'?(cmp(x.title,y.title)||cmp(x.artist,y.artist)):k==='artist'?(cmp(x.artist,y.artist)||cmp(x.title,y.title)):k==='recent'?(y.last_change||0)-(x.last_change||0):((rank[x.bucket]??4)-(rank[y.bucket]??4))||String(x.title).localeCompare(String(y.title)))}
 function verdictTxt(s){if(s.bucket==='locked')return['No video wanted','#8a93a5'];if(!s.has_video)return['No video','#7fb2ff'];if(!s.verdict||s.verdict==='Unverified')return[s.verdict||'Not synced yet','#b3bccb'];return[s.verdict,VCOL[s.verdict]||'#b3bccb']}
 function nextTxt(s){if(s.bucket==='done')return s.done.at?'finished '+ago(s.done.at):'finished';if(s.bucket==='novideo'&&s.found)return s.found.error?'search failed':s.found.n?`${pl(s.found.n,'video')} to choose from`:'nothing found';return s.next||''}
-function rowHtml(s){const [vt,vc]=verdictTxt(s);const w=s.check&&!s.stale&&s.check.windows?` <span class="mono w">${esc(s.check.windows)}</span>`:'';const nx=nextTxt(s);
+function rowHtml(s){const [vt,vc]=verdictTxt(s);const w=s.check&&!s.stale&&s.check.windows&&!s.anchored_stamp?` <span class="mono w">${esc(s.check.windows)}</span>`:'';const nx=nextTxt(s);
  return `<div class="srow${S.sel===s.name?' sel':''}${s.bucket==='done'?' donerow':''}" data-name="${esc(s.name)}" onclick="openSong(this.dataset.name)">${coverHtml(s,42)}
 <div class="st"><div class="t1"><span data-pring="${esc(s.name)}">${pringHtml(s.name)}</span>${conMark(s)}${esc(s.title)}</div><div class="t2">${esc(s.artist)}</div></div>
-<div class="sv"><div style="color:${vc}">${esc(vt)}${s.stale?'<span class="stale">*</span>':''}${w}${s.ear?'<span class="earm" title="You said it sounds right">✓</span>':''}</div><div class="t2 nx" data-next="${esc(s.name)}" data-idle="${esc(nx)}">${esc(nx)}</div></div></div>`}
+<div class="sv"><div style="color:${vc}">${s.score&&s.has_video&&s.bucket!=='locked'?scoreHtml(s.score):esc(vt)}${s.stale&&!s.anchored_stamp?'<span class="stale">*</span>':''}${w}${s.ear?'<span class="earm" title="You said it sounds right">✓</span>':''}</div><div class="t2 nx" data-next="${esc(s.name)}" data-idle="${esc(nx)}">${esc(nx)}</div></div></div>`}
 async function renderWork(){const lst=$('#slist'),keepL=lst?lst.scrollTop:0,keep=$('#panel')?$('#panel').scrollTop:0;const vp=document.querySelector('#panel video');const vt=vp?[vp.currentSrc,vp.currentTime,vp.paused]:null;
  const r=S._noFetch&&S._lastR?S._lastR:await api('/api/songs');S._noFetch=false;if(S.view!=='work')return;S._lastR=r;S.songs=r.songs;S.working=r.working;drawNav();const sg=S.songs;if(S.sel&&!sg.some(s=>s.name===S.sel))S.sel=null;const cnt=f=>sg.filter(s=>inFilter(s,f)).length;
  S.tick=new Set([...S.tick].filter(n=>sg.some(s=>s.name===n)));
@@ -50,7 +51,7 @@ async function renderWork(){const lst=$('#slist'),keepL=lst?lst.scrollTop:0,keep
  const fl=(FILTERS.find(x=>x[0]===S.filter)||[0,S.filter])[1];
  const act=S.filter==='novideo'?abtn('search-all',`Search ${cnt('novideo')}…`,'sm primary','',"searchAll()"):S.filter==='needs'&&cnt('needs')?abtn('sync-all',`Sync ${cnt('needs')}`,'sm primary','',"start('sync-all','',()=>syncAll())"):'';
  const head=`<div class="lh"><div class="lt"><b>${esc(fl)}</b><span class="mono muted">${shown.length}</span><span class="spacer"></span>${act}<button class="btn sm" onclick="addSongs()">Add songs</button><button class="btn sm" onclick="setLayout('table')">${S.layout==='table'?'Back to table':'Table'}</button></div>
-<div class="lt"><input id="q3" placeholder="Find a song" value="${esc(S.q)}" oninput="S.q=this.value;clearTimeout(S._qt);S._qt=setTimeout(()=>(S._noFetch=true,renderWork()).then(()=>{const i=$('#q3');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}}),160)"><select onchange="S.sort=this.value;localStorage.setItem('rs3-sort',this.value);renderWork()" title="Sort"><option value="need" ${S.sort==='need'?'selected':''}>To do first</option><option value="title" ${S.sort==='title'?'selected':''}>Title</option><option value="recent" ${S.sort==='recent'?'selected':''}>Last change</option></select></div></div>`;
+<div class="lt"><input id="q3" placeholder="Find a song" value="${esc(S.q)}" oninput="S.q=this.value;clearTimeout(S._qt);S._qt=setTimeout(()=>(S._noFetch=true,renderWork()).then(()=>{const i=$('#q3');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}}),160)">${sortSel('')}</div></div>`;
  const rows=shown.map(rowHtml).join('')||`<div class="empty">${sg.length?(q?'No song matches.':EMPTY[S.filter]||'No songs here.'):'No songs yet. Add some, or drop song folders on this window.<div style="margin-top:10px"><button class="btn sm primary" onclick="addSongs()">Add songs</button></div>'}</div>`;
  const right=S.sel?'<div id="panel" class="spage"></div>':`<div class="spage none">${sm}<div class="empty big">${!sg.length?'Your songs show up on the left.':shown.length?'Pick a song on the left to see it here.':''}</div></div>`;
  $('#main').innerHTML=`<div class="l3"><section class="scol">${head}${S.sel&&sm?`<div class="smwrap">${miniSummary(r.summary)}</div>`:''}${conProblems(r)}<div id="slist">${rows}</div></section>${right}</div>`;
@@ -66,12 +67,12 @@ async function renderTable(r,sg,cnt,sm,keep,vt){const unchecked=sg.filter(s=>s.h
  ['Listen',cnt('ear'),`<button class="btn sm" onclick="go('listen')">Listen</button>`],
  ['Finish',cnt('ready'),`<button class="btn sm ${cnt('ready')?'primary':''}" onclick="S.finNames=null;go('finish')">Finish…</button>`],
  ['Not checked',unchecked,abtn('verify-all','Check all','sm','',"start('verify-all','',()=>api('/api/verify',{all:true}))")]];
- const q=S.q.trim().toLowerCase();let shown=sg.filter(s=>inFilter(s,S.filter));if(q)shown=shown.filter(s=>(s.title+' '+s.artist+' '+s.name).toLowerCase().includes(q));shown=shown.sort((a,b)=>(a.bucket==='locked')-(b.bucket==='locked'));S.shown=shown.map(s=>s.name);
+ const q=S.q.trim().toLowerCase();let shown=sg.filter(s=>inFilter(s,S.filter));if(q)shown=shown.filter(s=>(s.title+' '+s.artist+' '+s.name).toLowerCase().includes(q));shown=sortSongs(shown).sort((a,b)=>(a.bucket==='locked')-(b.bucket==='locked'));S.shown=shown.map(s=>s.name);
  const rows=shown.map(s=>{if(s.bucket==='locked')return lockedRow(s);const nx=s.bucket==='novideo'&&s.found?(s.found.error?'search failed: '+(s.found.error.why||''):s.found.n?`${pl(s.found.n,'video')} to choose from`:'searched: nothing found'):(s.next||'');const idle=`<span class="next${s.stuck&&nx===s.stuck.reason?' stuck':''}">${esc(nx)}</span>`;
  return `<tr class="row ${s.bucket==='done'?'donerow':''} ${S.tick.has(s.name)?'ticked':''}" data-name="${esc(s.name)}" onclick="openSong(this.dataset.name)">
 <td onclick="event.stopPropagation()"><input type="checkbox" data-tk="${esc(s.name)}" ${S.tick.has(s.name)?'checked':''} onclick="tickRow(event,this)"></td>
 <td><div class="tcell">${coverHtml(s,34)}<div style="min-width:0"><div class="t1"><span data-pring="${esc(s.name)}">${pringHtml(s.name)}</span>${conMark(s)}${esc(s.title)}</div><div class="t2">${esc(s.artist)}</div></div></div></td>
-<td>${pill(s.verdict)}${s.stale?'<span class="stale">changed since check</span>':''}${s.check&&!s.stale&&s.check.windows?`<div class="t2 mono">${esc(s.check.windows)}${beatShort(s)}</div>`:''}${s.anchored?'<div class="t2 anch" title="You set anchors for this song in the anchor editor">lined up by hand</div>':''}</td>
+<td>${pill(s.score||s.verdict)}${s.stale&&!s.anchored_stamp?'<span class="stale">changed since check</span>':''}${s.check&&!s.stale&&s.check.windows&&!s.anchored_stamp?`<div class="t2 mono">${esc(s.check.windows)}${beatShort(s)}</div>`:''}${s.anchored&&!s.anchored_stamp?'<div class="t2 anch" title="You set anchors for this song in the anchor editor, but this video was not made from them">anchors set</div>':''}</td>
 <td class="mono">${s.delay_ms==null?'<span class="muted">–</span>':s.delay_ms.toFixed(2)}</td>
 <td class="muted">${ago(s.last_change)}</td>
 <td onclick="event.stopPropagation()"><input type="checkbox" ${s.ear?'checked':''} ${s.has_video&&s.bucket!=='done'?'':'disabled'} onchange="setEar(this.closest('tr').dataset.name,this.checked)"></td>
@@ -80,7 +81,7 @@ async function renderTable(r,sg,cnt,sm,keep,vt){const unchecked=sg.filter(s=>s.h
 <div class="pipe">${pipe.map(p=>`<div><div class="l">${p[0]}</div><div class="n">${p[1]}</div><div class="row-btns" style="margin-top:4px">${p[2]}</div></div>`).join('')}</div>
 <div class="toolbar">${FILTERS.map(f=>`<button class="fchip ${S.filter===f[0]?'on':''}" onclick="S.filter='${f[0]}';renderWork()">${f[1]}<span class="c">${cnt(f[0])}</span></button>`).join('')}</div>
 <div class="toolbar tickbar" id="tickbar"></div>
-${conProblems(r)}<div class="tablewrap"><table><thead><tr><th><input type="checkbox" title="Tick all shown" ${shown.length&&shown.every(s=>S.tick.has(s.name))?'checked':''} onclick="tickAll(this.checked)"></th><th>Song</th><th>Check</th><th title="Milliseconds, written to song.ini">Delay</th><th>Last change</th><th title="Tick a song when the preview looks and sounds right to you">Sounds right</th><th>Next step</th></tr></thead><tbody>${rows||'<tr><td colspan=7 class="muted">No songs here.</td></tr>'}</tbody></table></div>
+${conProblems(r)}<div class="tablewrap"><table><thead><tr><th><input type="checkbox" title="Tick all shown" ${shown.length&&shown.every(s=>S.tick.has(s.name))?'checked':''} onclick="tickAll(this.checked)"></th><th>Song ${sortSel('thsort')}</th><th>Check</th><th title="Milliseconds, written to song.ini">Delay</th><th>Last change</th><th title="Tick a song when the preview looks and sounds right to you">Sounds right</th><th>Next step</th></tr></thead><tbody>${rows||'<tr><td colspan=7 class="muted">No songs here.</td></tr>'}</tbody></table></div>
 <p class="muted mono" style="font-size:12px">${esc(S.working)}</p></div>`;
  drawTickbar();liveRows();liveButtons();if(window.gaWork)gaWork(sg,sm?r.summary:null)}
 function openSong(n){S.sel=n;S.at=null;S._jump=true;S.showLog=false;go('work',n)}
@@ -101,17 +102,18 @@ function stepBar(s){const at=stepNow(s);return `<ol class="stepbar" aria-label="
 function liveBar(){const b=$('#panel .stepbar');if(!b||!S.song)return;const j=jobsFor(S.sel).find(x=>x.status==='running'),k=!j?0:j.kind==='download'||j.act==='search'?1:j.kind==='finish'?4:/^(sync|repair|repair-chords|fix|anchor-repair|verify)$/.test(j.act||j.kind)?2:0;
  b.querySelectorAll('li').forEach(e=>e.classList.toggle('busy',+e.dataset.n===k))}
 // under the preview, once there is something to judge
-function matchBox(s){if(!s.has_video||s.ear||!['ear','ready'].includes(s.bucket))return'';return `<div class="mbx"><b>Does it match?</b><button class="btn sm" onclick="earSet(S.sel,true)">It matches</button><button class="btn sm" onclick="songOff()">It's off…</button>${s.bucket==='ready'?'<span class="kv">The check says yes, so this is optional.</span>':''}</div>`}
+function matchBox(s){if(!s.has_video||s.ear||!['ear','ready'].includes(s.bucket))return'';return `<div class="mbx"><b>Does it match?</b><button class="btn sm" onclick="earSet(S.sel,true)">It matches</button><button class="btn sm" onclick="songOff()">It's off…</button>${s.bucket==='ready'?`<span class="kv">${s.anchored_stamp?'You lined it up by hand':'The check says yes'}, so this is optional.</span>`:''}</div>`}
 async function songOff(){const s=S.song;if(!s)return;try{if(await askOff(s))renderWork()}catch(e){toast(esc(e.message),{bad:true})}}
 function recAction(s){if(s.bucket==='done')return `<button class="btn primary big" onclick="openFolder(${s.con?'':'S.sel'})">${s.con?(s.con.present?'Open the CON\'s folder':'Open the Working folder'):'Open its folder'}</button>`;if(s.stuck||s.ear_note)return'';
  if(!s.has_video)return s.found&&s.found.n?`<button class="btn primary big" onclick="findVideo()">Choose a video</button>`:abtn('search','Find a video','primary big',s.name,'findVideo()');
  if(s.bucket==='needs')return abtn('sync','Sync','primary big',s.name,`start('sync',S.sel,()=>api('/api/sync',{name:S.sel}))`)+'<div class="kv" style="margin-top:6px">Works out when the video has to start, and checks the whole song. This takes a minute or so.</div>';
  if(s.bucket==='ear')return '<div class="kv">Watch the preview, then press It matches or It\'s off under it.</div>'+(!s.audio_stripped&&/^(Poor|Fair)$/.test(s.verdict)?'<button class="btn sm" style="margin-top:8px" onclick="aeOpen(S.sel)">Line it up by hand</button>':'');
- if(s.bucket==='ready')return `<button class="btn primary big" onclick="S.finNames=[S.sel];go('finish')">Finish…</button><div class="kv" style="margin-top:6px">It is in sync. Watch the preview if you like, then trim it, remove the video's sound and clean up.</div>`;
+ if(s.bucket==='ready')return `<button class="btn primary big" onclick="S.finNames=[S.sel];go('finish')">Finish…</button><div class="kv" style="margin-top:6px">${s.anchored_stamp?'You lined it up by hand.':'It is in sync.'} Watch the preview if you like, then trim it, remove the video's sound and clean up.</div>`;
  return ''}
-function verdictBlock(s,c){const [vt,vc]=verdictTxt(s);const w=c&&!s.stale&&c.windows?String(c.windows).split('/'):null;
+function verdictBlock(s,c){if(s.anchored_stamp)return `<div class="vb">${scoreHtml(s.score,true)}</div><p class="why">You lined this video up with anchors, so it isn't given a score.</p>`;
+ const [vt,vc]=verdictTxt(s);const w=c&&!s.stale&&c.windows?String(c.windows).split('/'):null;
  const why=s.stale?'The video or delay changed since the last check. Press Sync or Check again.':c&&c.dense&&c.dense.rows&&!s.stuck?curveCaption(c,s):s.has_video&&!s.stuck&&VWHAT[s.verdict]||'';
- return `<div class="vb"><span class="vbig" style="color:${vc}" title="${esc(VWHAT[s.verdict]||'')}">${esc(vt)}</span>${w&&w.length===2?`<span class="muted" title="The song is checked at ${esc(w[1])} spots">${esc(w[0])} of ${esc(w[1])} spots line up</span>`:''}</div>${why?`<p class="why">${why}</p>`:''}`}
+ return `<div class="vb">${s.score&&s.score.kind==='stars'?scoreHtml(s.score,true):`${s.score?scoreHtml(s.score,true):''}<span class="vbig" style="color:${vc}" title="${esc(VWHAT[s.verdict]||'')}">${esc(vt)}</span>`}${w&&w.length===2?`<span class="muted" title="The song is checked at ${esc(w[1])} spots">${esc(w[0])} of ${esc(w[1])} spots line up</span>`:''}</div>${why?`<p class="why">${why}</p>`:''}`}
 // 3.0.1: the ear tick on the song page (the same request as the table's Ear box, disabled in the same cases)
 // Rock Band CONs: YARG plays the CON as it is; Finish builds the delay into a video beside it
 function conMark(s){const c=s.con;if(!c)return'';return `<span class="conm" title="From the Rock Band CON ${esc(c.file)}${c.multi?' (song '+esc(c.short)+')':''}. The CON is never changed.">CON</span>`}
@@ -170,8 +172,8 @@ return `<svg class="dcurve" viewBox="0 0 ${W} ${H}" width="100%" style="cursor:c
 // "How well it lines up": the song's light waveform (cached peaks), the check windows and the delay curve on one time axis
 function linesUp(s,c){const len=(c&&c.dense&&c.dense.song_len_s)||(s.facts||{}).song_len;if(!c||!len)return `<div class="sec"><h3>How well it lines up</h3>${curveSVG(c,s)}</div>`;
  const pw=$('#panel')?$('#panel').clientWidth-48:900,W=window.__luW=Math.max(420,Math.min(1600,Math.round(pw))),L=46,R=10,X=t=>L+(W-L-R)*Math.max(0,Math.min(1,t/len));const rows=((c.verify_full||{}).windows_detail||[]).map(r=>[+r[0],!!r[3]]).sort((a,b)=>a[0]-b[0]);
- let cells='';rows.forEach((r,i)=>{const a=i?(rows[i-1][0]+r[0])/2:0,b=i<rows.length-1?(r[0]+rows[i+1][0])/2:len;cells+=`<rect x="${(X(a)+.5).toFixed(1)}" y="${r[1]?7:0}" width="${Math.max(1,X(b)-X(a)-1).toFixed(1)}" height="${r[1]?11:18}" rx="1.5" fill="${r[1]?'#5fd17a':'#ff7b72'}"><title>${mmss(r[0])}: ${r[1]?'lines up':'off'}</title></rect>`});
- return `<div class="sec lu"><div class="luh"><h3>How well it lines up</h3><span class="kv">green lines up, red doesn't · click to choose where the preview plays</span></div>
+ let cells='';rows.forEach((r,i)=>{const a=i?(rows[i-1][0]+r[0])/2:0,b=i<rows.length-1?(r[0]+rows[i+1][0])/2:len;cells+=`<rect x="${(X(a)+.5).toFixed(1)}" y="${r[1]||s.anchored_stamp?7:0}" width="${Math.max(1,X(b)-X(a)-1).toFixed(1)}" height="${r[1]||s.anchored_stamp?11:18}" rx="1.5" fill="${s.anchored_stamp?'#5d6678':r[1]?'#5fd17a':'#ff7b72'}"><title>${mmss(r[0])}${s.anchored_stamp?'':r[1]?': lines up':': off'}</title></rect>`});
+ return `<div class="sec lu"><div class="luh"><h3>How well it lines up</h3><span class="kv">${s.anchored_stamp?'':"green lines up, red doesn't · "}click to choose where the preview plays</span></div>
 <svg class="luwave" data-len="${len}" data-w="${W}" viewBox="0 0 ${W} 40" width="100%" preserveAspectRatio="none" style="max-width:none;display:block;cursor:crosshair" onclick="curvePick(event,${L},${W-R},${len})"></svg>
 ${rows.length?`<svg viewBox="0 0 ${W} 18" width="100%" preserveAspectRatio="none" style="display:block;cursor:crosshair;height:20px" onclick="curvePick(event,${L},${W-R},${len})">${cells}</svg>`:''}
 ${c.dense&&c.dense.rows?curve3(c,s,W):curveSVG(c,s)}</div>`}
@@ -181,7 +183,7 @@ function drawWave(s){const sv=document.querySelector('#panel svg.luwave');if(!sv
   sv.innerHTML=`<path d="${d}" stroke="#4fc4b5" stroke-width="1.3" opacity=".8"/>`}).catch(()=>{});go2(0)}
 async function renderPanel(keep,vt){const p=$('#panel');if(!p)return;window.__luW=null;let s;try{s=await api('/api/song?name='+enc(S.sel))}catch(e){p.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return}S.song=s;
  const vid=clipHtml(s);const c=s.check_full,bk=s.backups||[];
- const undoable=bk.some(b=>/^video\.(orig|originaltiming)/.test(b.name))||bk.some(b=>b.name==='song.ini.bak');
+ const undoable=bk.some(b=>/^video\.(orig|originaltiming)/.test(b.name))||bk.some(b=>b.name==='song.ini.bak')||s.undo_tune;
  const showPick=!s.has_video||(s.stuck&&s.stuck.action==='pick-video')||(s.ear_note&&/wrong/i.test(s.ear_note.reason))||S.showPick===s.name||s.candidates;
  const done=s.bucket==='done',snd=s.has_video&&!s.audio_stripped;
  if(s.locked){p.innerHTML=`<div class="ph">${coverHtml(s,56)}<div class="pt"><h1>${esc(s.title)}</h1><div class="muted">${esc(s.artist)}</div></div></div>`+lockedPanel(s);return}
@@ -234,3 +236,18 @@ if(typeof aeBuild==='function'&&!window.__ae3){window.__ae3=1;const _b=aeBuild;
   for(const d of T.querySelectorAll(':scope>[data-tab]'))d.style.display=d.dataset.tab==='voc'||d.dataset.tab===right?'':'none';
   for(const t of ['anc','voc','sug']){const b=$('#aeTab_'+t);if(b)b.classList.toggle('primary',t==='voc'||t===right)}
   if(k==='voc'){const v=T.querySelector('[data-tab="voc"]');v&&v.scrollIntoView({block:'nearest'})}}}
+
+// ---- 3.2.0 star scores. The score object comes from the server (gui2_score.py); this only draws it.
+const STAR_D='M8 1.2l2.05 4.3 4.7.55-3.47 3.22.92 4.65L8 11.6l-4.2 2.32.92-4.65L1.25 6.05l4.7-.55z';
+function starSvg(on,gold,sz){return `<svg class="st5${on?' on':''}${gold?' gold':''}" viewBox="0 0 16 15" width="${sz}" height="${sz}" aria-hidden="true"><path d="${STAR_D}"/></svg>`}
+function scoreHtml(sc,big){const sz=big?26:13;if(!sc)return `<span class="sc none">Not checked</span>`;
+ if(sc.kind==='anchored')return `<span class="sc anch${big?' big':''}" role="img" aria-label="Anchored" title="${esc(sc.tip||'Anchored')}"><svg viewBox="0 0 16 16" width="${big?20:11}" height="${big?20:11}" aria-hidden="true"><path d="M8 1.5a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2zM8 4.7v9.3M5 7h6M2.5 9.5c.5 2.6 2.8 4.4 5.5 4.4s5-1.8 5.5-4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Anchored</span>`;
+ if(sc.kind==='unverified')return `<span class="sc unv${big?' big':''}" role="img" aria-label="Unverified" title="${esc(sc.tip||'Unverified')}">?</span>`;
+ let h='';for(let i=0;i<5;i++)h+=starSvg(i<sc.stars,sc.gold,sz);
+ return `<span class="sc stars s${sc.stars}${sc.gold?' gold':''}${big?' big':''}" role="img" aria-label="${esc(sc.label)}" title="${esc(sc.tip||sc.label)}">${h}${sc.gold?'<b class="gl">Gold</b>':''}</span>`}
+function scoreRank(s){return s&&s.has_video&&s.score?s.score.rank:-1}
+const _pill0=pill;pill=function(v){return v&&typeof v==='object'?scoreHtml(v):_pill0(v)};
+
+// 3.2.0: one sort menu for the list and the table's Song column (Song title or Artist; case and accents ignored)
+function sortSel(cls){const o=[['need','To do first'],['title','Song title'],['artist','Artist'],['recent','Last change'],['score','Stars, best first']];
+ return `<select${cls?` class="${cls}"`:''} onclick="event.stopPropagation()" onchange="S.sort=this.value;localStorage.setItem('rs3-sort',this.value);renderWork()" title="Sort" aria-label="Sort">${o.map(([v,l])=>`<option value="${v}" ${S.sort===v?'selected':''}>${l}</option>`).join('')}</select>`}

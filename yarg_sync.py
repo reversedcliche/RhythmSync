@@ -112,7 +112,7 @@ BLANK_DB = -60
 MIN_CONFIDENCE = 8
 MIN_CONFIDENCE_VOCALS = 5
 
-__version__ = "1.27.15"
+__version__ = "1.27.16"
 INI_KEY = "video_start_time"
 CACHE_NAME = ".yarg_sync.json"
 REVIEWED_MARKER = "reviewed.txt"
@@ -1206,6 +1206,8 @@ def _chroma_frames(x):
     return c
 
 
+_CHORD_KEY = {"k": 0}
+_LAST_CHECK = {"v": None, "detail": None}   # 1.27.16: the last onset check's windows, for the GUI's chords animation
 CHORD_KEY_MARGIN = 1.15   # a transposition must beat no-transposition by this factor
 
 
@@ -1258,6 +1260,7 @@ def _chord_path(song_paths, video_path):
     v = decode(video_path, sr=CHORD_SR)
     cs, cv = _chroma_frames(mix), _chroma_frames(v)
     k = _chord_key_shift(cs, cv)
+    _CHORD_KEY["k"] = k                      # 1.27.16: for the GUI's chords animation only
     if k:
         # 1.24.8: a live or TV performance in another key (Dolly Parton's
         # 1988 "Jolene" is a semitone off the chart). Rotate the video's
@@ -1340,6 +1343,10 @@ def _chord_dense(song_paths, video_path, step_s=DENSE_STEP_S):
     runs = _chord_runs(pts)
     trusted = [(t, o, max(z, CHORD_SCORE_THRESHOLD)) for r in runs for (t, o, z) in r]
     points = [(t, o, z) for (t, o, z, _ok) in pts]
+    if ANIM:                                 # 1.27.16: the harmony match, for the GUI's chords animation only
+        tset = {round(t, 3) for r in runs for (t, _o, _z) in r}
+        _anim("chords", stage="match", key=_CHORD_KEY["k"], song_len=song_len, video_len=video_len,
+              pts=[[round(t, 2), round(o, 3), round(z, 2), round(t, 3) in tset] for (t, o, z, _ok) in pts][:300])
     return {
         "song": str(song_paths[0]), "video": str(video_path),
         "stems": [str(p) for p in song_paths],
@@ -1467,6 +1474,7 @@ def verify_delay(folder, offset_ms, video=None):
         beat = beat_ambiguity(folder, detail)
     except Exception:
         beat = None
+    _LAST_CHECK["detail"] = detail           # 1.27.16: for the GUI's chords animation only (result unchanged)
     return {"windows": (n, counted), "miss_ms": med, "drift_ms": drift, "verdict": verdict,
             "all_miss_ms": all_miss, "beat": beat}
 
@@ -4710,9 +4718,20 @@ def retime_video(video_path, slope, out_path):
            "-af", f"atempo={atempo:.6f}",
            *_venc(video_path),
            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out_path)]
-    p = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    dur = None
+    if ANIM:                     # 1.27.16: encode progress for the GUI's Fix animation (the encode is unchanged)
+        try:
+            q = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                str(video_path)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            dur = float(q.stdout.strip()) * setpts
+        except (ValueError, OSError, subprocess.SubprocessError):
+            dur = None
+        _ANIM_ENC.update(base=0.0, span=1.0)
+    p = _ff_run(cmd, dur)
     if p.returncode != 0:
         die(f"ffmpeg retime failed:\n{p.stderr}")
+    if ANIM and dur:
+        _anim("encode", frac=1.0)
     return setpts, atempo
 
 
@@ -5219,6 +5238,19 @@ def _resolve_swap(args):
     return True
 
 
+def _fix_anim(stage, r=None, **kw):
+    """1.27.16: Fix's progress for the GUI's animation (YARG_ANIM=1 only; nothing else changes)."""
+    if not ANIM:
+        return
+    d = dict(kw, stage=stage)
+    if r is not None:
+        d.update(slope=r.get("slope"), speed_pct=r.get("speed_pct"), direction=r.get("speed_direction"),
+                 drift_ms=r.get("drift_ms"), offset_ms=r.get("offset_ms"), n_agree=r.get("n_agree"),
+                 n_points=r.get("n_points"), song_len=r.get("song_len"), mismatch=bool(r.get("speed_mismatch")),
+                 points=[[float(a), float(b)] for a, b in (r.get("point_offsets") or [])])
+    _anim("fix", **d)
+
+
 def cmd_fix(args):
     folder, song, video = resolve_folder_song_video(args)
     if not video.is_file():
@@ -5229,8 +5261,12 @@ def cmd_fix(args):
     else:
         r, _from_cache, _at = measure_cached(folder, song, video, force=getattr(args, "remeasure", False))
     print_result(r, verbose=False)
+    if ANIM:
+        _st0, _ini0 = read_ini_status(Path(folder) / "song.ini")
+        _fix_anim("measured", r, old_ms=_ini0)
     is_vm, vm_reason = is_version_mismatch(r, folder)
     if is_vm and not args.force:
+        _fix_anim("refused", why=f"suspected different version ({vm_reason}), so it isn't retimed")
         print(f"\nRefusing to retime: suspected different version ({vm_reason}).")
         print("Retiming a different version stretches the wrong content and can")
         print("make sync worse than the middle offset above. Apply that middle")
@@ -5240,9 +5276,12 @@ def cmd_fix(args):
     if is_vm and args.force:
         print(f"\n--force: retiming despite suspected different version ({vm_reason}).")
     if not r["speed_mismatch"] and not args.force:
+        _fix_anim("nothing", why="no speed mismatch: nothing to retime")
         print("\nNo speed mismatch detected. No retime needed; use 'apply' to write the offset above.")
         return
     if r["speed_mismatch"] and r["drift_ms"] and r["drift_ms"] <= FIX_DRIFT_THRESHOLD_S * 1000 and not args.force:
+        _fix_anim("nothing", why=f"the drift is only {r['drift_ms']:.0f} ms, below the "
+                                 f"{FIX_DRIFT_THRESHOLD_S*1000:.0f} ms that is worth a retime")
         print(f"\nDrift is {r['drift_ms']:.0f} ms, below the {FIX_DRIFT_THRESHOLD_S*1000:.0f} ms retime threshold. "
               "A middle offset is probably fine for a background video.")
         print("Use --force to retime anyway.")
@@ -5255,6 +5294,7 @@ def cmd_fix(args):
             print("Dry run: --no-swap, so video.mp4 and song.ini would be left alone; only video.retimed*.mp4 would be written.")
         return
     if r["slope"] is None:
+        _fix_anim("refused", why="no speed could be fitted from the measurements")
         print("Could not fit a speed slope from the envelope measurements; cannot retime reliably.")
         return
     # Iterate: the first slope estimate (from envelopes, often only a few
@@ -5274,6 +5314,7 @@ def cmd_fix(args):
         print(f"\nPass {passes}: retiming by slope {slope:+.5f} "
               f"(video runs {pct:.2f}% {direction} than the song)...")
         out = folder / "video.retimed.mp4" if do_swap else folder / f"video.retimed{passes}.mp4"
+        _fix_anim("pass", n=passes, slope=slope, speed_pct=pct, direction=direction)
         setpts, atempo = retime_video(source, slope, out)
         print(f"  setpts factor {setpts:.6f}, atempo {atempo:.6f} -> {out}")
         target = out
@@ -5284,6 +5325,7 @@ def cmd_fix(args):
         print(f"Re-measuring after pass {passes}...")
         r2 = measure(song, target)
         print_result(r2, verbose=False)
+        _fix_anim("remeasured", r2, n=passes)
         if not r2["speed_mismatch"] and r2["n_agree"] >= 3:
             print(f"\nRetime verified after {passes} pass(es): no speed mismatch in the retimed video.")
             verified = True
@@ -5305,6 +5347,9 @@ def cmd_fix(args):
         pass
     residual_ok = verified or (r2["speed_mismatch"] and r2["drift_ms"] is not None and r2["drift_ms"] <= FIX_DRIFT_THRESHOLD_S * 1000)
     if not residual_ok:
+        _fix_anim("refused", why="the retime could not be verified, so song.ini was not written"
+                  if not r2["speed_mismatch"] else f"the retimed video still drifts {r2['drift_ms']:.0f} ms, "
+                  "so song.ini was not written")
         if not r2["speed_mismatch"]:
             print("\nNot writing song.ini: the retime could not be verified (see above).")
         else:
@@ -5325,6 +5370,7 @@ def cmd_fix(args):
     if do_swap:
         ini = folder / "song.ini"
         action, old = set_ini_delay(ini, r2["offset_ms"], force=True, dry_run=False, allow_add=True)
+        _fix_anim("done", offset_ms=r2["offset_ms"], drift_ms=r2.get("drift_ms") if r2["speed_mismatch"] else 0.0)
         print(f"song.ini: {action} -> video_start_time = {r2['offset_ms']:.2f}" +
               (f" (was {old:.2f} ms)" if old is not None else " (was blank/unset)"))
     elif args.write_ini:
@@ -6738,9 +6784,25 @@ def _repair_check(folder, video):
             return None
         v = verify_delay(folder, float(val), video)
         w = v.get("windows") or (0, 0)
+        _LAST_CHECK["v"] = dict(v, detail=_LAST_CHECK.get("detail") or [])   # 1.27.16: GUI chords animation only
         return (w[0], w[1], v.get("verdict"))
     except (Exception, SystemExit):
         return None
+
+
+
+
+def _chords_anim(stage, c=None, **kw):
+    """1.27.16: the chord fallback's stages for the GUI's animation (YARG_ANIM=1 only); prints nothing otherwise."""
+    if not ANIM:
+        return
+    d = dict(kw, stage=stage)
+    if c is not None:
+        v = _LAST_CHECK.get("v") or {}
+        d.update(landed=c[0], counted=c[1], verdict=c[2], miss_ms=v.get("miss_ms"),
+                 rows=[[round(float(r[0]), 2), round(float(r[1]), 1), 0, bool(r[2])]
+                       for r in (v.get("detail") or [])][:400])
+    _anim("chords", **d)
 
 
 def _check_rate(c):
@@ -6804,6 +6866,7 @@ def cmd_repair(args):
     print(f"\nChord fallback (1.24.7): the regular repair "
           f"{'checks ' + reg[2] + f' ({reg[0]}/{reg[1]} windows)' if reg else 'could not be checked or did not repair'}; "
           f"trying the chord method on the same video and keeping the better result.")
+    _chords_anim("why", reg, repaired=swapped)
     reg_ini = read_ini_status(folder / "song.ini")
     trial = folder / "video.regular_try.mp4"
     if swapped:
@@ -6826,12 +6889,15 @@ def cmd_repair(args):
         CHORDS_MODE["on"] = False
     chord_swapped = _file_sig(video) != sig2
     ch = _repair_check(folder, video) if chord_swapped else None
+    _chords_anim("second", ch, changed=chord_swapped)
     if ch is not None and _check_rate(ch) > _check_rate(reg) + 0.10:
+        _chords_anim("result", kept="chords")
         print(f"Chord fallback: keeping the chord repair ({ch[2]} {ch[0]}/{ch[1]} windows"
               + (f" vs regular {reg[2]} {reg[0]}/{reg[1]})." if reg else ")."))
         if trial.exists():
             trial.unlink()
         return
+    _chords_anim("result", kept="first" if swapped else "neither")
     print("Chord fallback: the chord repair is not better; restoring the regular repair's result.")
     if chord_swapped:
         video.unlink()                       # chord result; its pre-video stays in the backup stack

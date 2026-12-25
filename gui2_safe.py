@@ -15,11 +15,11 @@ from pathlib import Path
 import yarg_config as cfg
 
 DIR = "unfinished"
-SMALL = (".ini", ".json", ".txt", ".bak", ".before-restore")
+SMALL = (".ini", ".json", ".txt", ".bak", ".before-restore", ".before-tune")
 # what the steps write into a song's folder; any other new file is somebody else's and stays
 OURS = re.compile(r"^(video\..+|pad_(frame|black|start|end)_\d+\.png|concat_\d+\.txt|\.yarg_sync\.json|"
-                  r"song\.ini\.(bak|before-restore)|audio_stripped\.txt|video_source\.txt)$", re.I)
-HALF = re.compile(r"^video\.(repaired|retimed|trimmed|regular_try|download|stripped|converting)\b.*$", re.I)
+                  r"song\.ini\.(bak|before-restore|before-tune)|\.yarg_anchored\.json|audio_stripped\.txt|video_source\.txt)$", re.I)
+HALF = re.compile(r"^video\.(repaired|retimed|trimmed|regular_try|download|stripped|converting)\b.*$|^song\.ini\.tuning$", re.I)
 _open, _lock = {}, threading.Lock()
 
 

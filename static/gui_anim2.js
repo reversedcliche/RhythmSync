@@ -70,8 +70,9 @@ window.gaLq=function(ok){if(!on()||!vis())return;const c=document.querySelector(
 
 // ---- 4. Batch finish: each song drops into its verdict pile (in the order they finished), then the piles fold
 // into one bar with the counts and the time; the real buttons are right under it in the summary card
-const PILES=[['Excellent',C.green],['Good',C.teal],['Fair',C.warn],['Poor',C.red],['Refused','#c46bd6'],['Not verified','#6b7280']];
-function pileOf(r){if(r.stuck_tag==='refused')return 4;const i=['Excellent','Good','Fair','Poor'].indexOf(r.after);return i<0?5:i}
+// 3.2.0: six star piles plus Anchored and Unverified (the score comes from the server; old summaries get one there too)
+const PILES=[['5 gold ★','#ffd45c'],['5 ★',C.green],['4 ★',C.teal],['3 ★',C.warn],['2 ★','#ff9a6b'],['1 ★',C.red],['Anchored','#7fb2ff'],['Refused','#c46bd6'],['Unverified ?','#6b7280']];
+function pileOf(r){if(r.stuck_tag==='refused')return 7;const sc=r.after_score;if(!sc)return 8;if(sc.kind==='anchored')return 6;if(sc.kind!=='stars')return 8;return sc.gold?0:5-sc.stars+1}
 function batchFinish(sm){if(G2.sum[sm.id])return;G2.sum[sm.id]=1;if(!on()||!vis()||!['sync','verify','check'].includes(sm.kind)||srvNow()-sm.at>90)return;
  const card=document.querySelector('#main .card.summary');if(!card||!sm.rows||!sm.rows.length)return;
  const rows=sm.rows.slice().sort((a,b)=>(a.order==null?1e9:a.order)-(b.order==null?1e9:b.order));

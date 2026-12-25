@@ -12,8 +12,8 @@ from pathlib import Path
 from con_support import read_marker
 
 # files that are backups / leftovers inside a song folder
-BACKUP_RE = re.compile(r"^(video\.original\d*\.(webm|mov|mkv|avi|m4v|mp4)|video\.(orig|originaltiming|rejected|parked|withcover)\d*\.mp4|song\.ini\.bak|song\.ini\.before-restore)$", re.I)
-TEMP_RE = re.compile(r"^video\.(repaired|retimed|trimmed|regular_try)\d*\.mp4$", re.I)
+BACKUP_RE = re.compile(r"^(video\.original\d*\.(webm|mov|mkv|avi|m4v|mp4)|video\.(orig|originaltiming|rejected|parked|withcover)\d*\.mp4|song\.ini\.bak|song\.ini\.before-restore|song\.ini\.before-tune)$", re.I)
+TEMP_RE = re.compile(r"^video\.(repaired|retimed|trimmed|regular_try)\d*\.mp4$|^song\.ini\.tuning$", re.I)
 
 
 def is_song(p):
