@@ -499,7 +499,7 @@ async function aeAutoStart(){AE.autoBusy=true;AE.autoRan=true;aePrepShow();AE.pr
 async function aeAutoStart0(){const n=AE.name,alive=()=>AE.open&&AE.name===n;
  // the vocal/drum separation is optional: without it only the suggested spots are made
  if(!(S.feat||{}).sep){AE.showLyr=false;try{if(!AE.info.suggest.at){aePrepCur('suggest');aeAuto('finding spots that need an anchor…');await aeFind()}
-   if(alive())aeAuto('vocal and drum proposals are off (separation is not installed: see Settings)')}catch(e){if(alive())aeAuto('stopped: '+e.message)}return}
+   if(alive())aeAuto('vocal and drum proposals are off (separation is not set up yet: see Settings)')}catch(e){if(alive())aeAuto('stopped: '+e.message)}return}
  if(!AE.info.vocal_part){AE.showLyr=false;const c=$('#aeLyr');if(c)c.checked=false;aeLyrInfo();aeDraw();
   try{aePrepCur('separate');aeAuto('separating the drums…');await aeDrumsReady(false);
    if(alive()&&!AE.draw.at){aePrepCur('drums');aeAuto('proposing anchors from the drums…');await aeDrums(true)}

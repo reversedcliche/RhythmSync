@@ -41,6 +41,7 @@ import gui2_rules as rules   # noqa: E402
 import gui2_audio as au   # noqa: E402
 import con_support as cs   # noqa: E402  (Rock Band CONs)
 import gui2_score as sco   # noqa: E402  (star scores, Anchored stamp)
+import gui2_separation   # noqa: E402
 import gui2_setup   # noqa: E402
 import gui2_add   # noqa: E402  (Browse, dropped songs, noticing new songs)
 import gui2_update   # noqa: E402
@@ -64,7 +65,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.7.0"
+GUI_VERSION = "3.8.0"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -3923,8 +3924,7 @@ def _anchor_items(m, anchors, measured, folder, y):
 # ---- 2.12.0: propose anchors from the vocals (vocal_propose.py, run in a separation venv)
 VOCAL_SCRIPT = HERE / "vocal_propose.py"
 VP_METHOD = "pattern-1"     # 2.21.0: vocal_propose.METHOD; proposals made another way are made again
-NO_SEPARATION = ("Vocal and drum separation is not installed (optional). Run setup_separation.bat, or choose its Python "
-                 "on the Settings page.")
+NO_SEPARATION = "Vocal and drum separation is not set up (optional). You can set it up under Settings."
 VOCAL_NOISE = ("MIOpen", "offload-arch", "it/s]", "s/it]", "UserWarning", "_native_multi_head_attention",
                "HF_TOKEN", "bag of 1 models", " - INFO - ", " - DEBUG - ", "Separated tracks will be stored", "Separating track", "%|",
                "sec/s]", "segments failed to align", "aligner.align(", "Adjustment:", "RemoteException", "torch.from_numpy(")
@@ -4038,7 +4038,7 @@ class LyricsWorker:
                 if py is None:
                     raise RuntimeError(NO_SEPARATION)
                 log = open(Path(tempfile.gettempdir()) / self.logname, "w", encoding="utf-8")
-                env = dict(os.environ, PYTHONIOENCODING="utf-8", MIOPEN_LOG_LEVEL="1", HF_HUB_DISABLE_PROGRESS_BARS="1")
+                env = dict(os.environ, PYTHONIOENCODING="utf-8", MIOPEN_LOG_LEVEL="1", HF_HUB_DISABLE_PROGRESS_BARS="1", **cfg.separation_env())
                 self.proc = subprocess.Popen([str(py), "-u", str(self.script or EXTRA_SCRIPT), "serve"], stdin=subprocess.PIPE,
                                              stdout=log, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                                              env=env, creationflags=(0x00004000 | 0x08000000) if os.name == "nt" else 0)
@@ -4182,7 +4182,7 @@ def helper_anchorextra(folder, mode):
                 print("Still busy: going ahead anyway.", flush=True)
                 break
             time.sleep(15)
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", MIOPEN_LOG_LEVEL="1", HF_HUB_DISABLE_PROGRESS_BARS="1")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", MIOPEN_LOG_LEVEL="1", HF_HUB_DISABLE_PROGRESS_BARS="1", **cfg.separation_env())
     result = None
     prog = {"side": None, "pct": None, "last": 0.0}
     pfile = folder / "sync_preview" / "anchor_sep_progress.json"
@@ -4276,7 +4276,7 @@ def helper_vocalpropose(folder, quality="fast"):
     out = sp / ("drum_proposals.json" if model == "drums" else "vocal_proposals.json")
     if out.exists():
         out.unlink()
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", MIOPEN_LOG_LEVEL="1", HF_HUB_DISABLE_PROGRESS_BARS="1")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", MIOPEN_LOG_LEVEL="1", HF_HUB_DISABLE_PROGRESS_BARS="1", **cfg.separation_env())
     def on_line(line):
         if not line.strip() or any(n in line for n in VOCAL_NOISE) or line.strip().startswith("return torch."):
             return
@@ -4705,6 +4705,7 @@ def quit_server():
     def run():
         try:
             Handler.updater.stop()
+            Handler.sepset.close()
             if Handler.app:
                 Handler.app.shutdown()
             t = time.time()
@@ -4720,6 +4721,7 @@ class Handler(BaseHTTPRequestHandler):
     closing = False
     pages, page_seen, page_bye = [], False, False       # the open windows (static/here.js), and how the last one left
     updater = None
+    sepset = None            # sets up vocal and drum separation (gui2_separation.py)
     requests = 0             # rhythmsync_app.py stops the server when no page asks for anything any more
 
     def log_message(self, *a):
@@ -4789,6 +4791,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(gui2_setup.status(app))
         if u.path == "/api/update":
             return self.send_json(self.updater.status())
+        if u.path == "/api/separation":
+            return self.send_json(self.sepset.status())
         if app is None:
             return self.send_json({"error": "choose your folder on the setup page first"}, 409)
         try:
@@ -4835,7 +4839,7 @@ class Handler(BaseHTTPRequestHandler):
                                 "bgprep": dict(app.bgprep, on=app.setting("bg_prep") is not False),
                                 "features": app.features(), "songs_v": app.watch.version,
                                 "adding": app.adder.status(), "auto_sync": app.setting("auto_sync") is True,
-                                "upd": self.updater.status()})
+                                "upd": self.updater.status(), "sepset": self.sepset.status()})
             elif u.path == "/api/job":
                 j = app.jobs.get(int(q.get("id", 0)))
                 self.send_json(j.to_dict(log=True) if j else {"error": "job not found"}, 200 if j else 404)
@@ -5028,6 +5032,16 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("unknown action")
                 do()
                 return self.send_json(self.updater.status())
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
+        if u.path == "/api/separation":
+            do = {"start": self.sepset.begin, "stop": self.sepset.stop, "remove": self.sepset.remove,
+                  "test": self.sepset.retest}.get(b.get("do"))
+            try:
+                if do is None:
+                    raise ValueError("unknown action")
+                do()
+                return self.send_json(self.sepset.status())
             except ValueError as e:
                 return self.send_json({"error": str(e)}, 400)
         if u.path == "/api/setup":
@@ -5415,6 +5429,11 @@ def main():
     if not TOOL.is_file():
         sys.exit(f"yarg_sync.py not found next to this file ({TOOL})")
     Handler.updater = gui2_update.Updater(GUI_VERSION, a.port, hold_jobs)
+
+    def release():
+        LYRICS.stop()
+        gpu_worker_quit()
+    Handler.sepset = gui2_separation.Separation(release)
     working = a.working or cfg.get("working")
     if working:
         start_app(working)
@@ -5425,6 +5444,7 @@ def main():
     except OSError:
         sys.exit(f"Port {a.port} is in use, probably by {APP_NAME} itself. Close the other window, or add --port 8767.")
     Handler.updater.start()
+    Handler.sepset.start()
     url = f"http://127.0.0.1:{a.port}/"
     print(f"{BUILD}: {url}  " + (f"(Working folder: {working})" if Handler.app
                                  else "(first start: choose your folder on the page that opens)"))

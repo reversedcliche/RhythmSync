@@ -1,7 +1,7 @@
 """RhythmSync GUI 2.20.0 (2.21.0: a script that changed on disk is loaded again): the separation venv kept running
 between jobs.
 
-Runs in the separation venv (made by setup_separation.bat). The GUI's helpers (Separate the vocals, Propose from vocals /
+Runs in the separation venv (made by gui2_separation.py). The GUI's helpers (Separate the vocals, Propose from vocals /
 drums, background lyrics) send it one job per connection instead of starting a new Python each time, so torch, the
 graphics card set-up and the Demucs model are loaded once (about 7 s saved per job). Output is streamed back line by
 line; the last line is "\\x00RC <exit code>".

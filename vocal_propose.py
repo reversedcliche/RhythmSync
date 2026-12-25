@@ -1,7 +1,7 @@
 """GUI 2.12.0: propose anchors from the vocals.
 
 Run by the GUI's "vocalpropose" helper with the Python of a separation venv (made by
-setup_separation.bat), never by the tool: Sync / Repair / Verify do not use it.
+gui2_separation.py), never by the tool: Sync / Repair / Verify do not use it.
 
   python vocal_propose.py <song folder> <original video> <anchors.json> <htdemucs|roformer> <out.json>
 

@@ -6,6 +6,7 @@ YARG_SYNC_CONFIG environment variable. Standard library only: the separation scr
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 
 
@@ -26,7 +27,7 @@ def path():
 
 # every setting is text; "" = not set (the feature that needs it stays off)
 KEYS = ("game", "video_type", "working", "art_cache", "audacity_exe", "separation_python", "separation_device", "models_dir",
-        "update_check")
+        "update_check", "separation_setup")
 
 
 def load():
@@ -37,8 +38,16 @@ def load():
     return {k: str(v) for k, v in d.items() if k in KEYS and v} if isinstance(d, dict) else {}
 
 
+_SAVING = threading.Lock()
+
+
 def save(values):
     """Changes the given settings and keeps the others ("" clears one)."""
+    with _SAVING:
+        return _save(values)
+
+
+def _save(values):
     d = load()
     for k, v in values.items():
         if k not in KEYS:
@@ -86,8 +95,16 @@ def separation():
     return Path(py), ("cpu" if get("separation_device") == "cpu" else "gpu")
 
 
+def separation_env(device=None):
+    """Environment for the separation Python: which graphics card PyTorch may use ("cpu" none, "gpu" any, "gpu1" the
+    second one)."""
+    d = device or get("separation_device")
+    n = "-1" if d == "cpu" else d[3:] if d[:3] == "gpu" else ""
+    return {"CUDA_VISIBLE_DEVICES": n, "HIP_VISIBLE_DEVICES": n} if n else {}
+
+
 if __name__ == "__main__":
-    # used by setup_separation.bat:  python yarg_config.py separation_python <path> separation_device gpu
+    # used by the installer:  python yarg_config.py separation_setup on
     a = sys.argv[1:]
     if len(a) % 2 or not a:
         sys.exit("usage: python yarg_config.py <setting> <value> [<setting> <value> ...]")

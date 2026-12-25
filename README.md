@@ -113,8 +113,16 @@ The tool works without any of these. Buttons that need a missing extra are hidde
 
 - **Deno:** helps yt-dlp find every YouTube format. Install it under **Settings > Programs**.
 - **Audacity:** opens the song and video sound side by side. Found by itself, or set under Settings.
-- **Vocal and drum separation:** lets the anchor editor suggest anchors and show lyrics. Run **Add vocal and drum separation** from the Start menu, or `setup_separation.bat` (about 5 GB). The installed app needs Python 3.12 or 3.13 for this. An NVIDIA card is best; the processor works but is slow.
-  - **AMD cards:** make your own Python environment with AMD's PyTorch for Windows, install `requirements-separation.txt` in it, and choose its `python.exe` under **Settings > Separation Python**.
+- **Vocal and drum separation:** lets the anchor editor suggest anchors and show lyrics. The installer sets it up unless you untick the box; you can also set it up, stop it or remove it under **Settings**. RhythmSync finds your graphics card, downloads what fits it in the background, and tests it before using it. You can use RhythmSync meanwhile. If you close it, the download goes on the next time.
+
+  | Graphics card | Does the work | Download | Disk |
+  |---|---|---|---|
+  | AMD RX 7300 to 7900 and RX 9050 to 9070 (also RX 6800 to 6950 and Ryzen AI, which are untested), on Windows 11 | the card | about 3.3 GB | about 6.5 GB |
+  | NVIDIA RTX, and GTX 16 | the card | about 4 GB | about 5.5 GB |
+  | NVIDIA GTX 750 to 1080 | the card | about 4.3 GB | about 6.5 GB |
+  | Anything else | the processor (slow) | about 1.9 GB | about 3 GB |
+
+  Keep your graphics driver up to date. If the card fails the test, the processor is used, and Settings says why. Tested on an RX 9070 XT; not tested on NVIDIA cards yet.
 
 ![The anchor editor](docs/anchor-editor.jpg)
 
@@ -125,7 +133,8 @@ There is no account and no tracking. The tool contacts:
 - **YouTube**, when you search for or download a video.
 - **GitHub**, once a day, for the newest version number, and for the new version when you press Update. You can switch the daily look off under Settings.
 - **Apple's public iTunes search**, for album covers.
-- The download sites of ffmpeg, Deno, yt-dlp and the separation models, when you install or update them.
+- The download sites of ffmpeg, Deno and yt-dlp, when you install or update them.
+- **For vocal and drum separation:** python.org, PyPI, PyTorch, AMD or NVIDIA, OpenAI's Whisper download and Hugging Face, while it is set up. Your card's name is not sent, only the files for it are downloaded.
 
 You are responsible for the videos you download. Check YouTube's terms and the copyright rules where you live, and don't share songs or videos you have no rights to. This repository contains no songs, charts or videos.
 

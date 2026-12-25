@@ -32,6 +32,7 @@ $site = "$dist\python\Lib\site-packages"
 # pip is included so that the setup page can update yt-dlp
 py -3.13 -m pip install --disable-pip-version-check --no-compile --only-binary=:all: --python-version 3.13 --platform win_amd64 --cache-dir "$cache\pip" --target $site -r "$root\requirements.txt" pip
 if ($LASTEXITCODE) { throw 'pip failed' }
+Copy-Item "$root\python_paths.py" "$site\sitecustomize.py"
 # parts that only tests need
 Get-ChildItem $site -Recurse -Directory -Filter tests | Sort-Object { $_.FullName.Length } -Descending | Remove-Item -Recurse -Force
 if (Test-Path "$site\bin") { Remove-Item -Recurse -Force "$site\bin" }

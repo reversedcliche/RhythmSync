@@ -1,4 +1,5 @@
-# For .venv-separation (setup_separation.bat). PyTorch is installed first, for the right graphics card.
+# For the separation Python. packaging/separation_lock.py turns this into separation_files.json. To make such an environment
+# yourself, install PyTorch for your graphics card first.
 numpy
 scipy
 soundfile

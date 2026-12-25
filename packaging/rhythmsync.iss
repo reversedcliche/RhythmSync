@@ -7,6 +7,10 @@
   #define AppName "RhythmSync"
   #define AppGuid "7E0B3C52-6B0B-4B63-9D0E-5A1C6E0F2A41"
 #endif
+; settings and what separation downloads; a test build has its own (and needs YARG_SYNC_CONFIG in it)
+#ifndef DataDir
+  #define DataDir "{localappdata}\" + AppName
+#endif
 [Setup]
 AppId={{{#AppGuid}}
 AppName={#AppName}
@@ -32,7 +36,8 @@ WizardStyle=modern
 CloseApplications=no
 
 [Tasks]
-Name: desktopicon; Description: "Make a desktop shortcut"; Flags: unchecked
+Name: separation; Description: "Set up vocal and drum separation. It downloads 2 to 4.5 GB in the background, after the installation"; GroupDescription: "Suggested anchors and lyrics for lining up difficult videos by hand:"
+Name: desktopicon; Description: "Make a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
 [InstallDelete]
 ; an update never mixes old and new program files; settings and songs are kept elsewhere
@@ -46,20 +51,37 @@ Source: "..\static\rhythmsync.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app\rhythmsync_app.py"""; WorkingDir: "{app}\app"; IconFilename: "{app}\rhythmsync.ico"
-Name: "{group}\Add vocal and drum separation (optional)"; Filename: "{app}\app\setup_separation.bat"; WorkingDir: "{app}\app"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app\rhythmsync_app.py"""; WorkingDir: "{app}\app"; IconFilename: "{app}\rhythmsync.ico"; Tasks: desktopicon
 
 [Run]
+; the choice about separation: the program does the work (gui2_separation.py). An update from the program leaves it as it is
+Filename: "{app}\python\python.exe"; Parameters: "yarg_config.py separation_setup on"; WorkingDir: "{app}\app"; Flags: runhidden; Tasks: separation; Check: not IsUpdate
+Filename: "{app}\python\python.exe"; Parameters: "yarg_config.py separation_setup off"; WorkingDir: "{app}\app"; Flags: runhidden; Tasks: not separation; Check: not IsUpdate
 Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app\rhythmsync_app.py"""; WorkingDir: "{app}\app"; Description: "Start RhythmSync"; Flags: postinstall nowait skipifsilent
 ; an update started from the program itself (gui2_update.py): open again on the same port, for the window that is still open
 Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app\rhythmsync_app.py"" --updated --port {param:PORT|0}"; WorkingDir: "{app}\app"; Flags: nowait skipifnotsilent; Check: IsUpdate
 
 [UninstallDelete]
-; what Python wrote while it ran; settings, songs and backups stay
+; what Python wrote while it ran, and the separation downloads (several GB); settings, songs and backups stay
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\python"
+Type: filesandordirs; Name: "{#DataDir}\separation*"
+Type: filesandordirs; Name: "{#DataDir}\models\whisper"
 
 [Code]
+var Looked: Boolean;
+
+// someone who stopped or removed separation in the program finds the box not ticked
+procedure CurPageChanged(Page: Integer);
+var S: AnsiString;
+begin
+  if (Page = wpSelectTasks) and not Looked then begin
+    Looked := True;
+    if LoadStringFromFile(ExpandConstant('{#DataDir}\config.json'), S) and (Pos('"separation_setup": "off"', S) > 0) then
+      WizardSelectTasks('!separation');
+  end;
+end;
+
 function IsUpdate: Boolean;
 begin
   Result := ExpandConstant('{param:UPDATE|0}') = '1';

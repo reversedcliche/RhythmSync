@@ -109,7 +109,7 @@ class Updater:
         time.sleep(3)
         while True:
             last = self.saved.get("tried", 0)
-            if cfg.get("update_check") != "off" and not 0 <= time.time() - last < DAY and cfg.load():
+            if cfg.get("update_check") != "off" and not 0 <= time.time() - last < DAY and cfg.get("working"):
                 self.check(quiet=True)
             time.sleep(600)
 

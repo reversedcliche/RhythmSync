@@ -1,5 +1,5 @@
 """GUI 2.13.0: extras for the anchor editor, run by the GUI's "anchorextra" helper with the separation venv's Python
-(made by setup_separation.bat), never by the tool.
+(made by gui2_separation.py), never by the tool.
 
   python anchor_extras.py vocals <song folder> <original video>
       The video track's "Vocals only" audio: the vocals separated from the ORIGINAL video (htdemucs, cached as
