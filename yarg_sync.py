@@ -112,7 +112,7 @@ BLANK_DB = -60
 MIN_CONFIDENCE = 8
 MIN_CONFIDENCE_VOCALS = 5
 
-__version__ = "1.27.16"
+__version__ = "1.27.17"
 INI_KEY = "video_start_time"
 CACHE_NAME = ".yarg_sync.json"
 REVIEWED_MARKER = "reviewed.txt"
@@ -7882,7 +7882,12 @@ def _preview_compare(args, folder, song, video, r_after, start_s, end_s, length)
             f += f"tpad=start_duration={s['pad_start']:.3f}:stop_duration={s['pad_end']:.3f},"
         f += "setsar=1"
         filters.append(f + f"[v{i}]")
-    filters.append("[v0][v1]hstack=inputs=2,subtitles=sync_preview/compare_labels.srt[v]")
+    # 1.27.17: the clip's length, worked out here: -shortest (which made ffmpeg hold a lot of video in memory,
+    # ~11 GB on big 4K previews) is replaced by -t of the same length, the shorter of picture and sound
+    T = min(max(_preview_side_len(s["video"], s["avail_start"], s["avail"], s["pad_start"], s["pad_end"])
+                for s in sides), _preview_audio_len(audio_inputs, start_s, length))
+    trim = _preview_trim(T, *(s["video"] for s in sides))
+    filters.append("[v0][v1]hstack=inputs=2,subtitles=sync_preview/compare_labels.srt" + ("," + trim if trim else "") + "[v]")
     audio_map = "2:a:0"
     if len(audio_inputs) > 1:
         # Same mix over both halves.
@@ -7892,8 +7897,8 @@ def _preview_compare(args, folder, song, video, r_after, start_s, end_s, length)
         audio_map = "[aout]"
     cmd += ["-filter_complex", ";".join(filters),
             "-map", "[v]", "-map", audio_map,
-            "-c:v", "libx264", "-crf", "18", "-ac", "2", "-c:a", "aac", "-b:a", "192k",
-            "-t", f"{length:.3f}", str(tmp)]
+            "-c:v", "libx264", "-crf", "18", "-ac", "2", "-c:a", "aac", "-b:a", "192k"]
+    cmd += ["-t", f"{T:.3f}", str(tmp)]
     # cwd=folder so the relative SRT path in the subtitles filter
     # resolves against the song folder (see _subtitles_filter_arg).
     p = subprocess.run(cmd, stdin=subprocess.DEVNULL, cwd=folder)
@@ -7933,6 +7938,35 @@ def _media_duration(path):
         return float((p.stdout or "").strip())
     except ValueError:
         return 0.0
+
+
+def _preview_side_len(video, avail_start, avail, pad_start, pad_end):
+    """1.27.17: how long one preview picture runs: the video cut (as far as the file really goes) plus any tpad."""
+    vd, _a = _stream_durations(video)
+    if vd is None:
+        vd = _media_duration(video) or None
+    pic = avail if vd is None else max(0.0, min(avail, vd - avail_start))
+    return pad_start + pic + pad_end if (pad_start > 0 or pad_end > 0) else pic
+
+
+def _preview_trim(T, *videos):
+    """1.27.17: the picture's end, as a filter: the frames that END by T (-t alone keeps one more frame that
+    starts just before T and runs past the sound). On the video chain only, so the sound still runs to T."""
+    fps = max(_probe_video_info(v)[0] or 0 for v in videos)
+    if fps <= 0:
+        return None
+    # by time, not by counting frames: two videos side by side can have different frame rates
+    return f"trim=end={max(T - 1 / fps, 0) + 1e-3:.4f}"
+
+
+def _preview_audio_len(audio_inputs, start_s, length):
+    """1.27.17: how long the preview's sound runs: each input cut to the window (shorter if the file ends
+    first); several inputs are mixed with amix, which runs as long as the longest."""
+    lens = []
+    for a in audio_inputs:
+        d = _media_duration(a)
+        lens.append(length if d <= 0 else max(0.0, min(length, d - start_s)))
+    return max(lens) if lens else length
 
 
 def _stripped_preview_result(folder, song, video, args):
@@ -8069,10 +8103,16 @@ def cmd_preview(args):
     for a in audio_inputs:
         cmd += ["-ss", f"{start_s:.3f}", "-t", f"{length:.3f}", "-i", str(a)]
     vf = []
+    # 1.27.17: -t with the length -shortest used to give (see _preview_compare), not -shortest
+    T = min(_preview_side_len(video, avail_start, avail, pad_start, pad_end),
+            _preview_audio_len(audio_inputs, start_s, length))
+    trim = _preview_trim(T, video)
     if pad_start > 0 or pad_end > 0:
         vf.append(f"tpad=start_duration={pad_start:.3f}:stop_duration={pad_end:.3f}")
     if srt_path is not None:
         vf.append(_subtitles_filter_arg())
+    if trim:
+        vf.append(trim)
     if len(audio_inputs) == 1:
         cmd += ["-map", "0:V:0", "-map", "1:a:0",
                 "-c:v", "libx264", "-crf", "18", "-ac", "2", "-c:a", "aac", "-b:a", "192k"]
@@ -8091,8 +8131,7 @@ def cmd_preview(args):
             cmd += ["-filter_complex", amix,
                     "-map", "0:V:0", "-map", "[aout]"]
         cmd += ["-c:v", "libx264", "-crf", "18", "-ac", "2", "-c:a", "aac", "-b:a", "192k"]
-    # -t and not -shortest: that holds up to 10 s of raw pictures in memory (8 GB for 4K at 60 fps)
-    cmd += ["-t", f"{length:.3f}", str(tmp)]
+    cmd += ["-t", f"{T:.3f}", str(tmp)]
     # When the subtitles filter is in the chain, ffmpeg runs from
     # the song folder so the relative SRT path resolves there (see
     # _subtitles_filter_arg). The video, song and output paths are

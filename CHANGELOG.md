@@ -2,7 +2,7 @@
 
 The browser page and the sync tool (`yarg_sync.py`) have their own version numbers.
 
-## First release (page 3.8.0, tool 1.27.16)
+## First release (page 3.8.1, tool 1.27.17)
 
 - **Add songs:** choose folders with Browse, drop them on the window, or copy them into the Working folder. They are copied, and they show up by themselves. They can also be synced by themselves.
 - **Step by step:** each song's page shows which step it is at. Charts, numbers and rarer tools are behind an Advanced switch.
