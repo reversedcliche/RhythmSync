@@ -65,7 +65,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.8.1"
+GUI_VERSION = "3.9.0"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -330,6 +330,32 @@ def _media_len(path):
     return _LEN_CACHE[key]
 
 
+def _stream_end(path, sel, cf=0):
+    """3.9.0: (pictures/packets, real end time) of one stream, from every packet in the file (one per picture):
+    the latest start + duration, not the length the file's header claims. None if it can't tell."""
+    try:
+        o = subprocess.run(["ffprobe", "-v", "error", "-select_streams", sel, "-show_entries",
+                            "packet=pts_time,duration_time", "-of", "csv=p=0", str(path)],
+                           capture_output=True, text=True, timeout=120, creationflags=cf).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    end, n, first = None, 0, None
+    for ln in o.split():
+        a = (ln.split(",") + ["", ""])[:2]
+        try:
+            t = float(a[0])
+        except ValueError:
+            continue
+        try:
+            d = float(a[1])
+        except ValueError:
+            d = 0.0
+        n += 1
+        first = t if first is None else min(first, t)
+        end = t + d if end is None else max(end, t + d)
+    return (n, end, first) if n else None
+
+
 def clip_selfcheck(path):
     """2.17.0: a finished preview clip is checked before it is shown: the picture must run as long as
     the sound (a clip whose picture stopped early showed one frame frozen while the sound went on) at a constant
@@ -354,6 +380,15 @@ def clip_selfcheck(path):
     if vd is None and v.get("nb_frames") and avg:
         vd = int(v["nb_frames"]) / avg
     ad = _float((a or {}).get("duration"))
+    # 3.9.0: the real picture and sound ends, from every picture in the file: a picture that stops early
+    # (1.27.17 Before/After) still had a full-length header, so the check passed it
+    pv = _stream_end(path, "V:0", cf)
+    pa = _stream_end(path, "a:0", cf) if a is not None else None
+    if pv:
+        vd = pv[1]
+        out["pictures"] = pv[0]
+    if pa:
+        ad = pa[1]
     out.update(video_s=vd, audio_s=ad, fps=round(avg or fr, 3))
     bad = []
     if vd is not None and ad is not None:
@@ -532,7 +567,7 @@ def song_info(app, name, full=False):
             info["search_meta"] = {"query": s.get("query"), "searched_at": s.get("searched_at")}
         prev = folder / "sync_preview"
         info["previews"] = {f: int((prev / f).stat().st_mtime) for f in ("preview.mp4", "preview_compare.mp4")
-                            if (prev / f).is_file()}
+                            if clip_ready(prev / f)}
         fc = st.get("full_clip") or {}
         if (prev / "q_full.mp4").is_file():          # the Full song clip is kept under its own name
             info["previews"]["q_full.mp4"] = int((prev / "q_full.mp4").stat().st_mtime)
@@ -540,7 +575,7 @@ def song_info(app, name, full=False):
         info["mix"] = app.mix()
         info["view"] = app.view()
         info["has_backup"] = any(re.fullmatch(r"video\.(orig|originaltiming)\d*\.mp4", b["name"]) for b in info["backups"])
-        info["clips_made"] = [c for c in st.get("clips_made", []) if (prev / c["file"]).is_file()]
+        info["clips_made"] = [c for c in st.get("clips_made", []) if clip_ready(prev / c["file"])]
     return info
 
 
@@ -1489,7 +1524,9 @@ class App:
             st["anchor_vocal"] = dict(job.result, at=int(time.time()))
             its = job.result.get("items", [])
             job.meta["summary"] = (f"{len(its)} proposed anchor(s), {sum(1 for i in its if i.get('confident'))} "
-                                   f"confident ({job.result.get('model')}, {job.result.get('device')})")
+                                   f"confident ({job.result.get('model')}, {job.result.get('device')})"
+                                   + (f"; {job.result['blank_lines']} line(s) left blank: nothing fit well"
+                                      if job.result.get("blank_lines") else ""))
         if job.kind == "anchorrepair" and job.result:
             st["anchor_repair"] = dict(job.result, at=int(time.time()), sig=video_sig(self.working / name)["video"])
             b4, af = job.result.get("before") or {}, job.result.get("after") or {}
@@ -3180,7 +3217,7 @@ class ClipWorker:
         app = self.app
         f = app.working / song
         out = f / "sync_preview" / spot["file"]
-        if out.is_file():
+        if clip_ready(out):
             return
         self.current = {"song": song, "file": spot["file"], "started": time.time()}
         args = [str(WRAP), str(TOOL), "--folder", str(f), "preview"] + au.song_args(f)
@@ -3232,6 +3269,11 @@ class ClipWorker:
                     if (sp / (nm + ".keep")).is_file():
                         (sp / (nm + ".keep")).replace(sp / nm)
         self.current = None
+
+
+def clip_ready(path):
+    """A cached clip that can be shown again."""
+    return Path(path).is_file()
 
 
 def clip_name(kind, at, mix, compare, sig):
@@ -3456,8 +3498,9 @@ def _vocal_view(st, src, key="anchor_vocal", dkey="vocal_dismissed"):
     gone = set(round(x, 1) for x in st.get(dkey, []))
     return {"at": v.get("at"), "model": v.get("model"), "device": v.get("device"), "separate_s": v.get("separate_s"),
             "lines": v.get("lines"), "lines_from": v.get("lines_from"), "base": v.get("base"), "note": v.get("note"),
-            "song_drums": v.get("song_drums"),
-            "items": [i for i in v.get("items", []) if round(i["t"], 1) not in gone]}
+            "song_drums": v.get("song_drums"), "blank_lines": v.get("blank_lines"),
+            "items": [i for i in v.get("items", []) if round(i["t"], 1) not in gone],
+            "blank": [i for i in v.get("blank", []) if round(i["t"], 1) not in gone]}
 
 
 def vocals_stem_is_real(path):
@@ -3923,7 +3966,7 @@ def _anchor_items(m, anchors, measured, folder, y):
 
 # ---- 2.12.0: propose anchors from the vocals (vocal_propose.py, run in a separation venv)
 VOCAL_SCRIPT = HERE / "vocal_propose.py"
-VP_METHOD = "pattern-1"     # 2.21.0: vocal_propose.METHOD; proposals made another way are made again
+VP_METHOD = "rule12-1"      # 3.9.0 (2.21.0: pattern-1): vocal_propose.METHOD; proposals made another way are made again
 NO_SEPARATION = "Vocal and drum separation is not set up (optional). You can set it up under Settings."
 VOCAL_NOISE = ("MIOpen", "offload-arch", "it/s]", "s/it]", "UserWarning", "_native_multi_head_attention",
                "HF_TOKEN", "bag of 1 models", " - INFO - ", " - DEBUG - ", "Separated tracks will be stored", "Separating track", "%|",
@@ -4890,7 +4933,7 @@ class Handler(BaseHTTPRequestHandler):
                         app.clips.want(n, sp)
                         f = app.working / n / "sync_preview"
                         for s in sp:
-                            s["ready"] = (f / s["file"]).is_file()
+                            s["ready"] = clip_ready(f / s["file"])
                         full = clip_name("full", None, app.mix(), sp[0]["compare"] if sp else False,
                                          preview_sig(app.working / n))
                         rows.append({"name": n, "title": i["title"], "artist": i["artist"],
@@ -5227,7 +5270,7 @@ class Handler(BaseHTTPRequestHandler):
             if mix == "full":
                 args.append("--full-mix")
             cache = clip_name(kind, at, mix, compare, preview_sig(f))
-            if (f / "sync_preview" / cache).is_file():
+            if clip_ready(f / "sync_preview" / cache):
                 # already built in this mode: no rebuild. A song that was moved out and back in lost its record
                 made = app.state.song(name).setdefault("clips_made", [])
                 if not any(c.get("file") == cache for c in made):

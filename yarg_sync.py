@@ -112,7 +112,7 @@ BLANK_DB = -60
 MIN_CONFIDENCE = 8
 MIN_CONFIDENCE_VOCALS = 5
 
-__version__ = "1.27.17"
+__version__ = "1.27.18"
 INI_KEY = "video_start_time"
 CACHE_NAME = ".yarg_sync.json"
 REVIEWED_MARKER = "reviewed.txt"
@@ -7886,7 +7886,7 @@ def _preview_compare(args, folder, song, video, r_after, start_s, end_s, length)
     # ~11 GB on big 4K previews) is replaced by -t of the same length, the shorter of picture and sound
     T = min(max(_preview_side_len(s["video"], s["avail_start"], s["avail"], s["pad_start"], s["pad_end"])
                 for s in sides), _preview_audio_len(audio_inputs, start_s, length))
-    trim = _preview_trim(T, *(s["video"] for s in sides))
+    trim = _preview_trim(T, [s["video"] for s in sides])
     filters.append("[v0][v1]hstack=inputs=2,subtitles=sync_preview/compare_labels.srt" + ("," + trim if trim else "") + "[v]")
     audio_map = "2:a:0"
     if len(audio_inputs) > 1:
@@ -7949,14 +7949,18 @@ def _preview_side_len(video, avail_start, avail, pad_start, pad_end):
     return pad_start + pic + pad_end if (pad_start > 0 or pad_end > 0) else pic
 
 
-def _preview_trim(T, *videos):
-    """1.27.17: the picture's end, as a filter: the frames that END by T (-t alone keeps one more frame that
-    starts just before T and runs past the sound). On the video chain only, so the sound still runs to T."""
-    fps = max(_probe_video_info(v)[0] or 0 for v in videos)
+def _preview_trim(T, videos):
+    """The picture's end, as a filter on the video chain only (the sound still runs to T): the pictures that
+    start more than half a picture before T, so the picture ends within half a picture of the sound's end
+    (-shortest, used before 1.27.17, ended within about one picture of it; -t alone keeps one more).
+    1.27.18: cut by TIME, not by a picture count (1.27.17 counted pictures, but hstack in Before/After passes
+    a picture whenever EITHER side has a new one, so the count ran out early and the picture stopped while the
+    sound went on). The picture length is that of the fastest video shown."""
+    rates = [_probe_video_info(v)[0] for v in videos]
+    fps = max([r for r in rates if r and r > 0] or [0])
     if fps <= 0:
         return None
-    # by time, not by counting frames: two videos side by side can have different frame rates
-    return f"trim=end={max(T - 1 / fps, 0) + 1e-3:.4f}"
+    return f"trim=end={max(T - 0.5 / fps, 0.0):.4f}"
 
 
 def _preview_audio_len(audio_inputs, start_s, length):
@@ -8106,7 +8110,7 @@ def cmd_preview(args):
     # 1.27.17: -t with the length -shortest used to give (see _preview_compare), not -shortest
     T = min(_preview_side_len(video, avail_start, avail, pad_start, pad_end),
             _preview_audio_len(audio_inputs, start_s, length))
-    trim = _preview_trim(T, video)
+    trim = _preview_trim(T, [video])
     if pad_start > 0 or pad_end > 0:
         vf.append(f"tpad=start_duration={pad_start:.3f}:stop_duration={pad_end:.3f}")
     if srt_path is not None:

@@ -38,7 +38,7 @@ ROFORMER_DIR = cfg.get("models_dir")
 ROFORMER = "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt"
 CONFIDENT = 0.75
 # 2.21.0: how the proposals were made (the GUI makes them again when this changes; separations are kept)
-METHOD = "pattern-1"
+METHOD = "rule12-1"       # 3.9.0: the 12-second rule (pattern-1 = 2.21.0)
 
 
 def sig(p):
@@ -444,8 +444,8 @@ def steer_range(t, anchors, dlo, dhi):
 
 # ---------------------------------------------------------------- 2.21.0: the pattern your anchors make
 # Tested on 15 songs with 18-65 of hand-set anchors (tuned on 4, scored on 11; given only 3-4 of the anchors,
-# proposals compared with the hidden ones): within 250 ms 61 % -> 69 %, off by more than 1 s 34 % -> 23 %
-# (anchor-test\pattern-test). The pattern only chooses between plausible vocal matches: the place itself is
+# proposals compared with the hidden ones): within 250 ms 61 % -> 69 %, off by more than 1 s 34 % -> 23 %.
+# The pattern only chooses between plausible vocal matches: the place itself is
 # always the vocal match, nothing is moved onto the pattern or hidden for being off it.
 PAT_STEP = (0.4, 0.08)        # neighbouring anchors further apart than this (s + share of the gap) are a step (edit)
 PAT_S0, PAT_S1, PAT_SMAX = 0.25, 0.12, 4.0   # how sure the pattern is: s0 + s1 * seconds from the anchor it comes from
@@ -547,6 +547,97 @@ def pattern_path(fs, fv, phr, anchors, dlo, dhi):
     return out, [p for p, c in zip(phr, cands) if c]
 
 
+# ---------------------------------------------------------------- 3.9.0: the 12-second rule
+# Besides matching each line itself, the ~12 s of song vocals around it are matched at the same place, and a line
+# can be left blank when nothing fits well (a blank costs SKIP, so a weak, lonely match loses to leaving it blank).
+# Tested on 57 songs with anchors set by hand (1,776 anchors): more than 1 s off,
+# given 3-4 anchors 12.3 % -> 7.3 % (lines with a proposal 93 % -> 91 %), given none 27.8 % -> 12.7 % (93 % -> 81 %).
+# The anchors' pattern still only says where to search and how to choose; the place is always the vocal match.
+R12_JUMP, R12_SKIP = 1.2, 0.1        # a jump (edit) between lines; leaving a line blank (0.9 before 3.9.0)
+R12_WIN, R12_SLACK = 6.0, 0.15       # +-6 s around the line's middle; best match within +-0.15 s of the place
+
+
+def match12(fs, fv, s, e):
+    """delay -> match of the 12 s of song vocals around the line (None: too short or silent there)"""
+    from scipy.ndimage import maximum_filter1d
+    c = (s + min(e, s + 6)) / 2
+    i0, i1 = max(0, int((c - R12_WIN) * FPS)), min(len(fs), int((c + R12_WIN) * FPS))
+    a = fs[i0:i1]
+    if len(a) < 50 or a.std() < 1e-4:
+        return lambda d: None
+    pad = len(a)                     # the window may hang over the video's start or end
+    r = maximum_filter1d(ncc(a, np.pad(fv, (pad, pad))), 2 * int(R12_SLACK * FPS) + 1)
+
+    def at(d):
+        j = int(round(d * FPS)) + i0 + pad
+        return float(r[j]) if 0 <= j < len(r) else None
+    return at
+
+
+def rule12_path(fs, fv, phr, anchors):
+    """3.9.0: [(line start, delay s, refine score)] chosen, and the best guess for each line left blank
+    [(line start, delay s, refine score)]. Lines whose places were all left out (too weak) have no guess."""
+    song_len, vid_len = len(fs) / FPS, len(fv) / FPS
+    dlo, dhi = -max(song_len, 40.0), max(vid_len, 40.0)
+    runs = pattern_runs(anchors)
+    rows = []
+    for s, e in phr:
+        pr = pattern_predict(runs, s)
+        c = list(candidates(fs, fv, s, e, dlo, dhi))
+        for d0, sg in pr:
+            for d, z in candidates(fs, fv, s, e, d0 - 2 * sg, d0 + 2 * sg, k=PAT_EXTRA):
+                if all(abs(d - x) > 0.2 for x, _ in c):
+                    c.append((d, z))
+        m = match12(fs, fv, s, e)
+        st = []
+        for d, z in c:
+            d2, z2 = refine(fs, fv, s, d)       # refined before the path: places never shown are left out here
+            if z2 < 0.35 or s + d2 < 0 or s + d2 > vid_len:
+                continue
+            v = z - (PAT_W * min(min(((d - d0) / sg) ** 2 for d0, sg in pr), PAT_CAP) if pr else 0.0)
+            w = m(d)
+            st.append((d2, z2, v if w is None else (v + w) / 2))
+        if st:
+            rows.append((s, st, False))
+    rows += [(a["t"], [(a["delay_ms"] / 1000.0, 1.0, 1.0)], True) for a in anchors]
+    rows.sort(key=lambda x: x[0])
+    if not rows:
+        return [], []
+    cost = lt = ld = None
+    back = []
+    for t, st, fixed in rows:                  # the last state of a line is "leave it blank" (never your anchors)
+        d = np.array([x[0] for x in st])
+        em = -np.array([x[2] for x in st])
+        if cost is None:
+            c, b, nt, nd = em, np.zeros(len(d), int), np.full(len(d), t), d
+            if not fixed:
+                c, b, nt, nd = np.append(c, R12_SKIP), np.append(b, 0), np.append(nt, t), np.append(nd, np.nan)
+        else:
+            gap = np.maximum(t - lt, 0.5)[:, None]
+            dd = np.abs(d[None] - ld[:, None])
+            tr = np.where(np.isnan(dd), 0, np.where(dd <= 0.3 * gap + 0.15, (dd / gap / 0.3) ** 2, R12_JUMP + 0.02 * dd))
+            C = cost[:, None] + tr + em[None]
+            b, c, nt, nd = C.argmin(0), C.min(0), np.full(len(d), t), d
+            if not fixed:
+                q = int(cost.argmin())
+                c, b = np.append(c, cost[q] + R12_SKIP), np.append(b, q)
+                nt, nd = np.append(nt, lt[q]), np.append(nd, ld[q])
+        cost, lt, ld = c, nt, nd
+        back.append(b)
+    j = int(cost.argmin())
+    out, blank = [], []
+    for i in range(len(rows) - 1, -1, -1):
+        s, st, fixed = rows[i]
+        if not fixed:
+            if j < len(st):
+                out.append((s, st[j][0], st[j][1]))
+            else:
+                g = max(st, key=lambda x: x[2])
+                blank.append((s, g[0], g[1]))
+        j = back[i][j]
+    return out[::-1], blank[::-1]
+
+
 def propose_items(folder, video, model, anchors, quiet=False, steer=True):
     """2.13.0: the proposal pipeline (also used by anchor_extras.py for the phrase windows of the lyrics).
     Returns (items, info)."""
@@ -564,16 +655,19 @@ def propose_items(folder, video, model, anchors, quiet=False, steer=True):
     if not quiet:
         print(f"{len(phr)} vocal lines from {src}", flush=True)
     song_len, vid_len = len(fs) / FPS, len(fv) / FPS
-    if steer and anchors:                          # 2.21.0: follow the pattern your anchors make
-        full, _k = pattern_path(fs, fv, phr, anchors, -max(song_len, 40.0), max(vid_len, 40.0))
-        pairs = [(p, st) for p, st in zip(phr, full) if st[0] is not None]
-    else:                                          # no anchors: exactly as before
+    blank = []
+    if steer:                                      # 3.9.0: the 12-second rule, with or without anchors
+        chosen, blank = rule12_path(fs, fv, phr, anchors)
+        pairs = None
+    else:                                          # steer=False (tests only): the plain path of 2.12-2.20
         cands = [candidates(fs, fv, s, e, -max(song_len, 40.0), max(vid_len, 40.0)) for s, e in phr]
         keep = [(p, c) for p, c in zip(phr, cands) if c]
         path = viterbi([p for p, _ in keep], [c for _, c in keep]) if keep else []
         pairs = list(zip([p for p, _ in keep], path))
     props = []
-    for (s, _e), (d, _z) in pairs:
+    if pairs is None:                              # 3.9.0: already refined and checked in rule12_path
+        props = [{"t": round(s, 3), "d": d2, "score": round(z2, 2)} for s, d2, z2 in chosen]
+    for (s, _e), (d, _z) in pairs or []:
         if d is None:
             continue
         d2, z2 = refine(fs, fv, s, d)
@@ -583,8 +677,13 @@ def propose_items(folder, video, model, anchors, quiet=False, steer=True):
     flag(props, anchors)
     items = [{"t": p["t"], "delay_ms": round(p["d"] * 1000, 1), "score": p["score"], "flags": p["flags"],
               "confident": p["score"] >= CONFIDENT and not p["flags"], "aflags": p["aflags"]} for p in props]
+    # 3.9.0: lines left blank (nothing fit well): their best guess, only shown with "show low-confidence",
+    # never confident, never used by the drums or the lyrics
+    nblank = len(phr) - len(props)
+    guesses = [{"t": round(s, 3), "delay_ms": round(d2 * 1000, 1), "score": round(z2, 2), "flags": [], "aflags": [],
+                "confident": False, "blank": True} for s, d2, z2 in blank]
     return items, {"model": model, "device": dev, "separate_s": round(secs, 1), "lines": len(phr), "lines_from": src,
-                   "phrases": phr}
+                   "phrases": phr, "blank": guesses, "blank_lines": nblank}
 
 
 # ---------------------------------------------------------------- 2.16.0: anchors proposed from the drums

@@ -210,6 +210,7 @@ class Lyrics:
             pass
         self.audio = None
         self.items = None
+        self.guesses = {}          # 3.9.0: line start -> best-guess delay (s) of the vocal lines left blank
         self.items_sig = False     # 2.15.1: the vocal_proposals.json the lines were placed from (False: not read)
 
     def props_sig(self):
@@ -240,11 +241,13 @@ class Lyrics:
                 pj = json.loads((self.folder / "sync_preview" / "vocal_proposals.json").read_text(encoding="utf-8"))
                 if pj.get("source") == vp.sig(self.video):
                     self.items = pj.get("items") or []
+                    self.guesses = {round(g["t"], 1): g["delay_ms"] / 1000 for g in pj.get("blank") or []}
             except (OSError, ValueError):
                 pass
         if self.items is None and not anc:
             self.save(note="finding the vocal lines in the video")
             self.items, _info = vp.propose_items(self.folder, self.video, "htdemucs", [], quiet=True)
+            self.guesses = {round(g["t"], 1): g["delay_ms"] / 1000 for g in _info.get("blank") or []}
         self.items = self.items or []
 
     def estimate(self, anc, s):
@@ -266,6 +269,17 @@ class Lyrics:
         if anc:
             return float(np.interp(s, [a[0] for a in anc], [a[1] for a in anc]))
         return None
+
+    def place(self, li, d):
+        """3.9.0: align the line where it is expected; a vocal line left blank by the proposals (nothing fit well)
+        whose expected window finds nothing (often outside the video) is tried once more at its best guess."""
+        v = self.align_line(li, d) if d is not None else None
+        g = self.guesses.get(round(self.lines[li][0], 1))
+        if v is None and g is not None and (d is None or abs(g - d) > 0.05):
+            v = self.align_line(li, g)
+            if v:
+                d = g
+        return v, d
 
     def align_line(self, li, d):
         s, e, i0, i1 = self.lines[li]
@@ -338,7 +352,7 @@ class Lyrics:
                 d, how = self.estimate(anc, self.lines[li][0]), "est"
             if d is not None:      # 2.22.0: the line being listened to now (the editor lights it)
                 self.progress(cur=[li, round(self.lines[li][0], 3), round(self.lines[li][1], 3), round(d, 4)])
-            v = self.align_line(li, d) if d is not None else None
+            v, d = self.place(li, d)
             if v:
                 v["how"] = how
                 v["est"] = round(d, 4)          # 2.22.0: where it was looked for (the editor glides from there)
