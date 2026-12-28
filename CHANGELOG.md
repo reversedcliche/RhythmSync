@@ -1,8 +1,10 @@
 # RhythmSync changelog
 
-The browser page and the sync tool (`yarg_sync.py`) have their own version numbers.
+The sync tool (`yarg_sync.py`) has its own version number.
 
-## First release (page 3.10.8, tool 1.27.20)
+## 1.0.0-beta.1 (sync tool 1.27.20)
+
+The first public beta.
 
 - **Add songs:** choose folders with Browse, drop them on the window, or copy them into the Working folder. They are copied, and they show up by themselves. They can also be synced by themselves.
 - **Step by step:** each song's page shows which step it is at. Charts, numbers and rarer tools are behind an Advanced switch.

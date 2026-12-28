@@ -15,6 +15,8 @@ Lines up background music videos with the songs in your [Clone Hero](https://clo
 
 Everything happens in one folder, the **Working folder**. RhythmSync copies the songs you add into it, you sync them there, and you move them to your game when they are done.
 
+**RhythmSync is in beta.** It works, but expect rough edges. If something goes wrong, tell me with **Send feedback** in the app.
+
 This is an unofficial fan project, not affiliated with Clone Hero, YARG or their developers.
 
 ![The song list, with one song open](docs/working.jpg)

@@ -28,7 +28,10 @@ def ask(port, timeout=2):
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/app", timeout=timeout) as r:
             d = json.loads(r.read())
-        return d if isinstance(d, dict) and "home" in d else None
+        if not isinstance(d, dict) or "home" not in d:
+            return None
+        d["home"] = cfg.show_home(d["home"])         # it comes with the user's folder hidden
+        return d
     except (OSError, ValueError):
         return None
 

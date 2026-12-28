@@ -96,7 +96,7 @@ body.g3 .lq{max-width:1500px}
 @media (max-width:1150px){.sgrid{grid-template-columns:1fr}}
 @media (min-width:2000px){.sgrid{grid-template-columns:minmax(0,1100px) minmax(320px,640px)}}
 @media (max-height:900px){.nv{min-height:29px}.nh{padding-top:9px}.sw{min-height:28px}}
-#nav .brand{white-space:nowrap;overflow:hidden}#nav .brand span:nth-child(2){overflow:hidden;text-overflow:ellipsis}
+#nav .brand{white-space:nowrap;overflow:hidden;flex-wrap:wrap;row-gap:0}#nav .brand .tag{flex-basis:100%;padding-left:27px;margin-top:-3px}#nav .brand span:nth-child(2){overflow:hidden;text-overflow:ellipsis}
 .btn.mi{display:block;width:100%;min-height:32px;padding:0 10px;border:0;border-radius:6px;background:transparent;font-size:13.5px;text-align:left}
 .btn.mi:hover{background:#343a47}
 .btn.big{display:flex;align-items:center;min-height:42px;font-size:14.5px;padding:0 16px}

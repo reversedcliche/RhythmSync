@@ -26,17 +26,34 @@ BREAKAWAY = 0x01000000                   # rhythmsync_app.py ends everything the
 # tests only: a stand-in for GitHub on this PC
 _t = os.environ.get("RHYTHMSYNC_UPDATE_TEST", "")
 TEST = _t if re.fullmatch(r"http://127\.0\.0\.1:\d+", _t) else ""
-API = f"{TEST or 'https://api.github.com'}/repos/{REPO}/releases/latest"
+API = f"{TEST or 'https://api.github.com'}/repos/{REPO}/releases?per_page=30"
 FILES = f"{TEST or 'https://github.com'}/{REPO}/releases/download/"
 
 
+STEPS = ("alpha", "beta", "rc")          # the versions that come before a final one, in order
+
+
 def number(v):
-    """(3, 4, 1) for "3.4.1" or "v3.4.1", None for anything else."""
-    m = re.fullmatch(r"v?(\d+(?:\.\d+){1,3})", str(v or "").strip())
+    """"1.0.0-beta.2" (or with a v in front) as numbers that sort: beta.2 < beta.10 < 1.0.0 < 1.0.1. None for
+    anything else."""
+    m = re.fullmatch(r"v?(\d+(?:\.\d+){1,3})(?:-(alpha|beta|rc)(?:\.(\d+))?)?", str(v or "").strip())
     if not m:
         return None
     n = [int(x) for x in m.group(1).split(".")]
-    return tuple(n + [0] * (4 - len(n)))
+    step = (STEPS.index(m.group(2)), int(m.group(3) or 0)) if m.group(2) else (len(STEPS), 0)
+    return tuple(n + [0] * (4 - len(n))) + step
+
+
+def is_beta(v):
+    return number(v)[4] < len(STEPS)
+
+
+def pick(releases, version):
+    """The newest release for someone who has this version, or None. Betas are only for those who have a beta."""
+    beta = is_beta(version)
+    ok = [d for d in releases if not d.get("draft") and number(d.get("tag_name"))
+          and (beta or not (d.get("prerelease") or is_beta(d["tag_name"])))]
+    return max(ok, key=lambda d: number(d["tag_name"]), default=None)
 
 
 def read_release(d):
@@ -123,7 +140,10 @@ class Updater:
         try:
             q = urllib.request.Request(API, headers={"Accept": "application/vnd.github+json", "User-Agent": "RhythmSync"})
             with urllib.request.urlopen(q, timeout=20) as r:
-                self.saved["release"] = read_release(json.loads(r.read(4 << 20)))
+                d = pick(json.loads(r.read(8 << 20)), self.version)
+            if d is None:
+                err = "There is no release to compare with yet"
+            self.saved["release"] = read_release(d) if d else None
             self.saved["checked"] = int(time.time())
         except urllib.error.HTTPError as e:
             err = "There is no release to compare with yet" if e.code == 404 else \
