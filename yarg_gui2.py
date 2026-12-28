@@ -65,7 +65,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.10.3"
+GUI_VERSION = "3.10.4"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -4204,7 +4204,7 @@ def _gpu_worker_connect(py, env):
         log = open(Path(tempfile.gettempdir()) / "yarg_gpu_worker.log", "a", encoding="utf-8")
         p = subprocess.Popen([str(py), "-u", str(GPU_WORKER)], stdin=subprocess.DEVNULL, stdout=log,
                              stderr=subprocess.STDOUT, env=env, cwd=str(HERE), close_fds=True,
-                             creationflags=(0x00004000 | 0x00000008 | 0x00000200) if os.name == "nt" else 0)
+                             creationflags=(0x00004000 | 0x08000000 | 0x00000200) if os.name == "nt" else 0)
         log.close()
     except OSError:
         return None

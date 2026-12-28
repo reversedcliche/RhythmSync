@@ -105,7 +105,7 @@ body.g3 .btn{border-color:var(--line2)}
 .pipe .row-btns,.pipe .row-btns div{border:0!important;padding:0!important;flex:none!important}
 .pipe .row-btns{display:flex;flex-wrap:wrap;gap:6px}
 /* the anchor editor in the new look */
-#aeOv.ae3{background:var(--bg)}
+#aeOv.ae3{background:var(--bg)}#aeBody,#aeTabs{scrollbar-color:var(--line2) transparent}
 #aeOv.ae3 .row-btns{gap:5px;margin:0}
 #aeOv.ae3 .btn.sm{padding:3px 8px}
 #aeOv.ae3 input[type=range]:not(#aeScroll){width:80px}

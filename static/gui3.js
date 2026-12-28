@@ -235,7 +235,7 @@ if(typeof aeBuild==='function'&&!window.__ae3){window.__ae3=1;const _b=aeBuild;
  const _t=aeTab;aeTab=function(k){_t(k);const T=$('#aeTabs');if(!T||!T.classList.contains('ae3cols'))return;const right=k==='sug'?'sug':(AE.tabR||'anc');if(k!=='voc')AE.tabR=k;
   for(const d of T.querySelectorAll(':scope>[data-tab]'))d.style.display=d.dataset.tab==='voc'||d.dataset.tab===right?'':'none';
   for(const t of ['anc','voc','sug']){const b=$('#aeTab_'+t);if(b)b.classList.toggle('primary',t==='voc'||t===right)}
-  if(k==='voc'){const v=T.querySelector('[data-tab="voc"]');v&&v.scrollIntoView({block:'nearest'})}}}
+  if(k==='voc')T.scrollTop=0}}
 
 // ---- 3.2.0 star scores. The score object comes from the server (gui2_score.py); this only draws it.
 const STAR_D='M8 1.2l2.05 4.3 4.7.55-3.47 3.22.92 4.65L8 11.6l-4.2 2.32.92-4.65L1.25 6.05l4.7-.55z';
