@@ -373,6 +373,15 @@ def safe_name(s, limit=90):
     return (s[:limit].rstrip(" .") or "song")
 
 
+DEVICE_NAMES = re.compile(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?$")
+
+
+def plain_name(s):
+    """True when s, from a CON or a marker file, is safe as a file name inside one folder: no path, no drive, no
+    Windows device name."""
+    return isinstance(s, str) and 0 < len(s) <= 200 and safe_name(s, 200) == s and not DEVICE_NAMES.match(s)
+
+
 def find_work_folder(working, con_name, short):
     """The work folder already made for this song of this CON (found by its marker), or None."""
     try:
@@ -477,16 +486,20 @@ def make_work_folder(con_path, song, folder, ffmpeg=None, log=print):
 
 
 def read_marker(folder):
+    """The marker of a work folder, or None. Song folders get shared, so its names are checked, not trusted."""
     try:
-        return json.loads((Path(folder) / MARKER).read_text(encoding="utf-8"))
+        m = json.loads((Path(folder) / MARKER).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    return m if isinstance(m, dict) and plain_name(m.get("con_name")) and plain_name(m.get("short")) else None
 
 
 def video_name_for(con_path, short, multi, existing_dir=None):
     """The file name YARG will find next to the CON for this song (YARG looks for the short name first, then the
     CON's full file name, then the name without extension). One-song CON: the CON's file name, unless a short-name
     video is already in the destination folder (that one would win, so it is replaced instead). Packs: short name."""
+    if not plain_name(short) or not plain_name(Path(con_path).name):
+        raise ValueError("the song's short name in this CON can't be used as a file name")
     if multi:
         return short + ".mp4"
     if existing_dir is not None:
@@ -777,7 +790,9 @@ def extract_all(con, working, ffmpeg=None, log=print):
         if fresh:
             name = work_folder_name(working, sg)
         res = {"con": str(con), "short": sg["short"], "folder": name, "title": sg["title"], "artist": sg["artist"]}
-        if not sg.get("mogg") or not sg.get("mid"):
+        if not plain_name(sg["short"]) or not plain_name(con_name):
+            res.update(error="damaged", why="its name inside the CON can't be used as a file name")
+        elif not sg.get("mogg") or not sg.get("mid"):
             res.update(error="damaged", why="the song's chart or audio is missing from the CON")
         elif not sg["plain"]:
             res.update(error="encrypted", why="Its audio is encrypted, so RhythmSync can't use it")

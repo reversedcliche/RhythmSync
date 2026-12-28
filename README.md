@@ -147,6 +147,10 @@ The measuring tool also works by itself:
 .venv\Scripts\python.exe yarg_sync.py --help
 ```
 
+## Feedback
+
+Found a bug, or want something added? Press **Send feedback** in the menu, or write to [Rhythmsync@protonmail.me](mailto:Rhythmsync@protonmail.me). The button writes an email in your own mail program, so you see everything before you send it. RhythmSync sends nothing by itself.
+
 ## More
 
 - [CHANGELOG.md](CHANGELOG.md) lists the changes in each release.

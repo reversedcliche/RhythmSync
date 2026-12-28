@@ -65,7 +65,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.9.0"
+GUI_VERSION = "3.10.0"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -2837,6 +2837,8 @@ class App:
     def _finish_con(self, job, f, row, root, did, log):
         """Makes the video for a CON song and puts it beside the CON. The CON, the synced video and song.ini stay."""
         name, out = f.name, self.working / row["con"]["video"]
+        if out.resolve().parent != self.working.resolve():
+            raise RuntimeError("the video for the CON would be saved outside the Working folder")
         if row.get("write_delay_ms") is not None:
             run_sub(job, [str(TOOL), "--folder", str(f), "apply", "--force"] + au.song_args(f))
             got = _float(_ini_get(f, "video_start_time"))
@@ -4769,6 +4771,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+    def end_headers(self):
+        """On every answer: other websites can't show RhythmSync inside their own pages, and the page runs no
+        scripts from anywhere else."""
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'; script-src 'self' 'unsafe-inline'; "
+                                                    "object-src 'none'; base-uri 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
 
     def send_json(self, obj, status=200):
         data = json.dumps(obj).encode("utf-8")

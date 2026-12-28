@@ -6,7 +6,7 @@ the tool's own functions, without encoding anything.
       {"folder": ..., "video": <original>, "anchors": [{t, delay_ms}]}  ->  sync_preview/anchor_plan.json
   python anchor_plan.py plan <folder> <original video>     (one plan from sync_anchors.json, for testing)
 
-The slow parts are done once per song and kept: the dense measurement (sync_preview/anchor_plan_dense.pkl, keyed
+The slow parts are done once per song and kept: the dense measurement (sync_preview/anchor_plan_dense.npz, keyed
 to the song's audio and the original), the camera cuts of the whole original (anchor_plan_shots.json) and the note
 onsets (in memory). After that a plan takes about a second.
 """
@@ -14,13 +14,14 @@ import contextlib
 import io
 import json
 import os
-import pickle
 import sys
 import threading
 import time
 import traceback
 from argparse import Namespace
 from pathlib import Path
+
+import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -32,6 +33,35 @@ IDLE_S = 900
 def sig(p):
     s = Path(p).stat()
     return [s.st_size, int(s.st_mtime)]
+
+
+def save_dense(path, key, dense):
+    """The measurement as plain numbers and text. Song folders get shared, so nothing in one may be loaded in a
+    way that can run code: no pickle, here or in load_dense."""
+    envs = dense.get("_envs")
+    arrays = {f"env{i}": np.asarray(e) for i, e in enumerate(envs)} if envs is not None else {}
+    info = {"key": key, "dense": {k: v for k, v in dense.items() if k != "_envs"}, "envs": len(arrays)}
+    tmp = path.with_suffix(".tmp")
+    with open(tmp, "wb") as fh:
+        np.savez(fh, info=np.array(json.dumps(info, default=lambda v: v.item())), **arrays)
+    os.replace(tmp, path)
+
+
+def load_dense(path, key):
+    """What save_dense kept for this song and video, or None."""
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            info = json.loads(str(z["info"]))
+            if info["key"] != key:
+                return None
+            d = dict(info["dense"])
+            for k in ("points", "trusted", "kept", "second_opinion_levels"):
+                if k in d:
+                    d[k] = [tuple(x) if isinstance(x, list) else x for x in d[k]]
+            d["_envs"] = tuple(z[f"env{i}"] for i in range(info["envs"])) or None
+            return d
+    except Exception:           # missing, damaged or not ours: it is measured again
+        return None
 
 
 def write_json(path, obj):
@@ -73,20 +103,13 @@ class Song:
             _f, song, _v = y.resolve_folder_song_video(Namespace(folder=str(self.folder), song=None, video=None))
             refs = [str(p) for p in (y.find_stems(self.folder) or [song])]
             key = {"video": self.vsig, "refs": [[r, sig(r)] for r in refs]}
-            pk = self.sp / "anchor_plan_dense.pkl"
-            try:
-                with open(pk, "rb") as fh:
-                    k2, d = pickle.load(fh)
-                if k2 == key:
-                    self.dense = d
-            except Exception:
-                pass
+            pk = self.sp / "anchor_plan_dense.npz"
+            self.dense = load_dense(pk, key)
             if self.dense is None:
                 self.status(busy=True, note="measuring the video against the song (once per song, about a minute)")
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.dense = y._dense_measure_refs(self.folder, song, self.video)
-                with open(pk, "wb") as fh:
-                    pickle.dump((key, self.dense), fh)
+                save_dense(pk, key, self.dense)
         if self.shots is None:
             sj = self.sp / "anchor_plan_shots.json"
             try:
