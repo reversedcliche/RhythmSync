@@ -141,6 +141,7 @@ body.g3 .btn{border-color:var(--line2)}
 .conbox .row-btns{margin-top:8px}
 .conprob{margin:0 0 8px;padding:8px 10px;border:1px solid #7a3434;background:#2a1616;border-radius:8px;font-size:12.5px;line-height:1.5}
 .conprob .mono{word-break:break-all}
+.congone{padding:9px 14px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.45;color:var(--muted)}.congone a{color:var(--teal)}
 /* 3.4.0: the simple song page, the step bar, adding songs, the simple anchor editor */
 body.simple .adv{display:none!important}
 .advsw{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--muted);cursor:pointer;white-space:nowrap}

@@ -93,7 +93,7 @@ YARG plays a CON as it is, but it can't read a video delay for one. RhythmSync b
 1. Add the CON with **Add songs**, or drop it on the window. Each song in it appears in the list with a **CON** mark.
 2. Find a video, sync it and check it, like any other song.
 3. **Finish** makes a video beside the CON, with the delay built in and no sound. A CON with one song gets `<CON file name>.mp4`. In a pack, each song's video is named after its short name.
-4. Move the CON and its videos together to your YARG songs folder and rescan. **Cleanup** can then remove the work folders RhythmSync made for its songs (they are hidden in Explorer).
+4. Move the CON and its videos together to your YARG songs folder and rescan. Its songs then leave the list. **Cleanup** can remove the work folders RhythmSync made for them (they are hidden in Explorer). Until then, putting the CON back brings its songs back as they were.
 
 - The CON itself is only read, never changed.
 - CONs with encrypted audio can't be used. They are listed with the reason and left alone.

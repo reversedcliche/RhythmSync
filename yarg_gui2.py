@@ -65,7 +65,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.10.4"
+GUI_VERSION = "3.10.5"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -292,11 +292,23 @@ def done_state(folder, st, stripped, sig):
     return {"at": None} if stripped and sig["video"] and sig["ini"] not in (None, "") else None
 
 
-def list_songs(working):
+def all_songs(working):
+    """Every song folder in the Working folder, also the work folders whose CON is gone."""
     try:
         return sorted(p.name for p in working.iterdir() if mv.is_song(p) and not p.name.startswith(cs.READING))
     except OSError:
         return []
+
+
+def con_gone(working, name):
+    """3.10.5: a song from a CON that is no longer in the Working folder. It is left out everywhere; its work folder
+    stays (Cleanup lists it), so the song is back as it was when the CON is put back."""
+    m = cs.read_marker(working / name)
+    return bool(m) and not (working / m["con_name"]).is_file()
+
+
+def list_songs(working):
+    return [n for n in all_songs(working) if not con_gone(working, n)]
 
 
 def _measured_ms(folder):
@@ -1292,6 +1304,8 @@ class App:
         if self.setting("auto_sync") is not True:
             return
         for n in new:
+            if con_gone(self.working, n):
+                continue
             try:
                 i = song_info(self, n)
                 if i["has_video"] and i["bucket"] == "needs" and not i.get("ear_note") and not i.get("alt_video"):
@@ -2937,7 +2951,7 @@ class App:
 
     # ---- cleanup
     def cleanup_list(self):
-        return mv.cleanup_items(self.working, self.state.data, {n for n in list_songs(self.working) if self.is_done(n)})
+        return mv.cleanup_items(self.working, self.state.data, {n for n in all_songs(self.working) if self.is_done(n)})
 
     def queue_cleanup(self, paths):
         allowed = {i["path"]: i for i in self.cleanup_list()}
@@ -2960,7 +2974,7 @@ class App:
             job.lines.append(f"Recycle Bin: {x}\n")
         for e in err:
             job.lines.append(f"Could not move: {e}\n")
-        for n in list_songs(self.working):
+        for n in all_songs(self.working):
             st = self.state.song(n)
             if st.get("undo_leftovers"):
                 st["undo_leftovers"] = [x for x in st["undo_leftovers"] if (self.working / n / x).exists()]
@@ -3046,7 +3060,7 @@ class BgPreviews:
 
     def cache_bytes(self):
         total = 0
-        for n in list_songs(self.app.working):
+        for n in all_songs(self.app.working):
             sp = self.app.working / n / "sync_preview"
             for c in self.app.state.song(n).get("clips_made", []):
                 if c.get("bg") and (sp / c["file"]).is_file():
@@ -4929,6 +4943,7 @@ class Handler(BaseHTTPRequestHandler):
                 rows = [song_info(app, n) for n in list_songs(app.working)]
                 self.send_json({"working": str(app.working), "songs": rows,
                                 "summary": (lambda x: _scored_summary(x) if x else None)((app.state.data["summaries"] or [None])[-1]),
+                                "con_gone": len(all_songs(app.working)) - len(rows),
                                 "con_problems": app.con_problems()})
             elif u.path == "/api/song":
                 self.send_json(song_info(app, app.folder(q.get("name", "")).name, full=True))
