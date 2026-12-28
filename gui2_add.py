@@ -431,8 +431,8 @@ class Watch:
                 self.step()
                 if self.each:
                     self.each()
-            except Exception as e:
-                print(f"looking for new songs: {e!r}")
+            except BaseException as e:                       # never let the thread die
+                print(f"looking for new songs: {e!r}", flush=True)
             self.kick.wait(self.TICK)
             if self.kick.is_set():
                 self.kick.clear()

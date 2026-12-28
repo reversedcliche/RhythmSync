@@ -65,7 +65,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.10.7"
+GUI_VERSION = "3.10.8"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -1781,7 +1781,7 @@ class App:
         while True:
             try:
                 self._bgprep_tick()
-            except Exception as e:
+            except BaseException as e:                  # also SystemExit: it would end this thread
                 self._bgprep_set(f"error: {e}"[:120])
             time.sleep(30)
 
@@ -3145,7 +3145,7 @@ class BgPreviews:
         while True:
             try:
                 self._tick()
-            except Exception as e:                      # never let the thread die
+            except BaseException as e:                  # never let the thread die
                 self._set(f"error: {e!r}"[:200])
                 time.sleep(10)
 
@@ -3297,7 +3297,7 @@ class ClipWorker:
                 for song, spot in self.todo:
                     try:
                         i = song_info(self.app, song)
-                    except Exception:
+                    except BaseException:
                         continue
                     if i["bucket"] == "ear" or (spot.get("spot") and i["bucket"] == "ready" and not i["ear"]):
                         keep.append((song, spot))
@@ -3312,8 +3312,8 @@ class ClipWorker:
             song, spot = item
             try:
                 self._build(song, spot)
-            except Exception:
-                pass
+            except BaseException as e:                  # never let the thread die
+                print(f"clip of {song}: {e!r}", flush=True)
             self.current = None
 
     def _build(self, song, spot):

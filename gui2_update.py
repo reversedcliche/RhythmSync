@@ -3,6 +3,7 @@ user presses Update: downloads the installer, checks it against the size and SHA
 job runs, and starts it. The installer closes RhythmSync, replaces the program and opens it again. Songs and settings
 are kept elsewhere. Standard library only."""
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -127,12 +128,12 @@ class Updater:
         except urllib.error.HTTPError as e:
             err = "There is no release to compare with yet" if e.code == 404 else \
                 f"GitHub did not answer as expected ({e.code}). Try again later"
-        except (OSError, TimeoutError):
+        except (OSError, http.client.HTTPException):                # also an answer that is cut off
             again = DAY - 3600                                      # offline: by itself again in an hour
             err = "GitHub could not be reached. Check the internet connection and try again"
         except (json.JSONDecodeError, UnicodeDecodeError, AttributeError, TypeError):
             err = "GitHub's answer could not be read. Try again later"
-        except ValueError as e:
+        except Exception as e:
             err = f"It could not be checked: {e}"
         self.saved["tried"] = int(time.time()) - again
         self._save()
@@ -177,7 +178,7 @@ class Updater:
             self.error = ""
         except ValueError as e:
             self.error = str(e)
-        except (OSError, TimeoutError) as e:
+        except Exception as e:
             self.error = f"The update could not be downloaded or started ({getattr(e, 'strerror', None) or e}). Try again later"
         self.hold(False)
         self.state = "idle"
