@@ -7639,7 +7639,10 @@ def load_search_cache(folder, query):
 
 def yt_dlp_search_entries(query, limit):
     """Run a yt-dlp ytsearch with --dump-json and return the raw
-    entries, tolerating partial failures. YouTube search results
+    entries. Only the search listing is read (--flat-playlist), not
+    each result's own page: YouTube blocks a PC that opens many
+    pages. The listing has the title, channel and length, but not
+    the resolution. Tolerates partial failures. YouTube search results
     often include videos that are no longer available (removed,
     private, region-blocked), and yt-dlp exits non-zero for those
     even when it also returned good results — the old code died
@@ -7651,14 +7654,17 @@ def yt_dlp_search_entries(query, limit):
     the output: installing Deno gives yt-dlp a JS runtime."""
     if not shutil.which("yt-dlp"):
         die("yt-dlp was not found. Install it with: winget install yt-dlp  (or: pip install yt-dlp)")
-    cmd = ["yt-dlp", "--dump-json", "--no-playlist", f"ytsearch{limit}:{query}"]
-    p = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    cmd = ["yt-dlp", "--dump-json", "--flat-playlist", "--no-playlist", f"ytsearch{limit}:{query}"]
+    # yt-dlp is told to write UTF-8 and is read as UTF-8 (Windows' own code page turned ' into 3 odd characters)
+    p = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                       env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     entries = []
     for line in p.stdout.splitlines():
         try:
             entries.append(json.loads(line))
         except json.JSONDecodeError:
             continue
+    entries = [e for e in entries if e.get("live_status") not in ("is_live", "is_upcoming")]
     if "No supported JavaScript runtime" in (p.stderr or ""):
         print("Tip: yt-dlp has no JavaScript runtime installed, so YouTube")
         print("extraction is deprecated and some formats may be missing.")

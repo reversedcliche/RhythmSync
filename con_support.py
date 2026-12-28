@@ -12,6 +12,8 @@ What this module does, all read-only on the CON:
     notes.mid, and the audio from the .mogg split into stems (song, vocals, drums, bass, guitar, keys, crowd) using
     the dta's track, pan and volume lists. Only plain moggs (version 0x0A) are read; anything else is reported as
     encrypted and left alone (no decryption, no keys).
+  * the album cover (<short>_keep.png_xbox, a small texture) as album.png in the work folder, for the song list and for
+    repairs that need a still picture.
   * "bake" the video for the CON: the synced video with its delay built in (start time zero), padded so YARG
     does not loop it, no audio track.
 
@@ -25,6 +27,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 __version__ = "1.0.0"
@@ -319,7 +322,8 @@ def describe(path):
             base = sg["path"].strip("/")
             sg["mid"] = base + ".mid" if (base + ".mid").lower() in s.files else None
             sg["mogg"] = base + ".mogg" if (base + ".mogg").lower() in s.files else None
-            sg["art"] = next((n for n in (f"{os.path.dirname(base)}/gen/{sg['short']}_keep.png_xbox",)
+            sg["art"] = next((n for n in (f"{os.path.dirname(base)}/gen/{sg['short']}_keep.png_xbox",
+                                       f"{os.path.dirname(base)}/gen/{os.path.basename(base)}_keep.png_xbox")
                               if n.lower() in s.files), None)
             sg["mogg_version"] = None
             if sg["mogg"]:
@@ -327,6 +331,77 @@ def describe(path):
                 sg["mogg_version"] = struct.unpack("<I", head[:4])[0] if len(head) >= 4 else None
             sg["plain"] = sg["mogg_version"] == 0x0A
         return songs
+
+
+# ------------------------------------------------------------------------------------------------ album cover
+ART_MAX = 2048                      # pixels a side; Rock Band covers are 256 or 512
+ART_FILES = ("album.png", "album.jpg", "album.jpeg")
+
+
+def cover_png(data):
+    """The cover texture of a CON (.png_xbox) as the bytes of a PNG, or None when it isn't one we can read.
+    The texture: a 32-byte header (bits per pixel at 1, format at 2, width at 7, height at 9), then DXT1 or DXT5
+    blocks with their bytes swapped in pairs. Only sizes and numbers are taken from it, and they are checked first."""
+    import numpy as np
+    if len(data) < 32:
+        return None
+    fmt, w, h = struct.unpack("<I", data[2:6])[0], *struct.unpack("<HH", data[7:11])
+    size = {8: 8, 24: 16}.get(fmt)                                  # bytes per 4x4 block: DXT1, DXT5
+    if size is None or not (4 <= w <= ART_MAX and 4 <= h <= ART_MAX) or w % 4 or h % 4:
+        return None
+    bw, bh = w // 4, h // 4
+    if len(data) < 32 + bw * bh * size:
+        return None
+    b = np.frombuffer(data, ">u2", bw * bh * size // 2, 32).reshape(-1, size // 2)[:, -4:].astype(np.uint32)
+    c0, c1, bits = b[:, 0], b[:, 1], b[:, 2] | (b[:, 3] << 16)
+
+    def rgb(c):
+        r, g, u = c >> 11, (c >> 5) & 63, c & 31
+        return np.stack([(r << 3) | (r >> 2), (g << 2) | (g >> 4), (u << 3) | (u >> 2)], 1)
+    a, z = rgb(c0), rgb(c1)
+    four = ((c0 > c1) | (fmt == 24))[:, None]
+    pal = np.stack([a, z, np.where(four, (2 * a + z) // 3, (a + z) // 2), np.where(four, (a + 2 * z) // 3, 0)], 1)
+    idx = (bits[:, None] >> (2 * np.arange(16, dtype=np.uint32))) & 3
+    px = pal[np.arange(len(pal))[:, None], idx].astype(np.uint8)    # block, pixel, rgb
+    img = px.reshape(bh, bw, 4, 4, 3).transpose(0, 2, 1, 3, 4).reshape(h, w * 3)
+    raw = np.concatenate([np.zeros((h, 1), np.uint8), img], 1).tobytes()
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+
+def save_cover(package, song, folder):
+    """Writes the song's cover from the open CON to folder/album.png. Returns its sha256, or "" when there is none.
+    A cover never stops a song from being read."""
+    try:
+        png = cover_png(package.read(song["art"], limit=32 + ART_MAX * ART_MAX)) if song.get("art") else None
+        if png is None:
+            return ""
+        (Path(folder) / "album.png").write_bytes(png)
+        return hashlib.sha256(png).hexdigest()
+    except Exception:
+        return ""
+
+
+def add_cover(con_path, folder):
+    """For a song that was read before covers were (its marker has no "art"): adds the cover, once."""
+    m = read_marker(folder)
+    if not m or "art" in m:
+        return False
+    folder = Path(folder)
+    art = ""
+    if not any((folder / n).exists() for n in ART_FILES):
+        for song in describe(con_path):
+            if song["short"] == m["short"]:
+                with Stfs(con_path) as s:
+                    art = save_cover(s, song, folder)
+                break
+    tmp = folder / (MARKER + ".tmp")
+    tmp.write_text(json.dumps(dict(m, art=art), indent=1), encoding="utf-8")
+    os.replace(tmp, folder / MARKER)
+    return bool(art)
 
 
 # ------------------------------------------------------------------------------------------------ work folders
@@ -418,6 +493,7 @@ def make_work_folder(con_path, song, folder, ffmpeg=None, log=print):
         if not song.get("plain"):
             raise ConError("encrypted", "Its audio is encrypted, so RhythmSync can't use it")
         mogg = s.read(song["mogg"])
+        art = save_cover(s, song, folder)
     start = struct.unpack("<I", mogg[4:8])[0]
     if not 8 <= start < len(mogg) or mogg[start:start + 4] != b"OggS":
         raise ConError("damaged", "the audio inside the CON is not a readable mogg")
@@ -483,7 +559,7 @@ def make_work_folder(con_path, song, folder, ffmpeg=None, log=print):
     (folder / "song.ini").write_text("\n".join(ini) + "\n", encoding="utf-8")
     marker = {"con": str(Path(con_path).resolve()), "con_name": Path(con_path).name, "short": song["short"],
               "title": song["title"], "artist": song["artist"], "sig": con_signature(con_path),
-              "sha256": file_sha256(con_path), "stems": written, "channels": nch, "tool": __version__}
+              "sha256": file_sha256(con_path), "stems": written, "channels": nch, "tool": __version__, "art": art}
     (folder / MARKER).write_text(json.dumps(marker, indent=1), encoding="utf-8")
     return marker
 
@@ -771,7 +847,7 @@ def _venc_for(video):
         return ["-c:v", "libx264", "-crf", "18", "-preset", "medium"]
 
 
-GENERATED = ("song.ini", "notes.mid", MARKER)       # + the stems: what reading a CON writes into a work folder
+GENERATED = ("song.ini", "notes.mid", "album.png", MARKER)       # + the stems: what reading a CON writes into a work folder
 
 
 def extract_all(con, working, ffmpeg=None, log=print):
@@ -813,6 +889,9 @@ def extract_all(con, working, ffmpeg=None, log=print):
                     os.replace(tmp, working / name)
                 else:
                     dest = working / name
+                    have = [dest / n for n in ART_FILES if (dest / n).is_file()]
+                    if have and [file_sha256(p) for p in have] != [(read_marker(dest) or {}).get("art")]:
+                        (tmp / "album.png").unlink(missing_ok=True)       # a picture you put there yourself stays
                     for f in os.listdir(tmp):
                         os.replace(tmp / f, dest / f)
                     tmp.rmdir()

@@ -65,7 +65,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.10.2"
+GUI_VERSION = "3.10.3"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -499,6 +499,7 @@ def song_info(app, name, full=False):
         "no_delay": has_video and sig["ini"] in (None, ""),
         "measured_ms": _measured_ms(folder),
         "found": _found(st, folder, title, artist),
+        "yt_block": app.youtube_block(),
         "fp": app.current_fp(name) if has_video else None,
         "fp_strip": app.current_fp_strip(name) if has_video else None,
         "leftovers": [n for n in st.get("undo_leftovers", []) if (folder / n).exists()],
@@ -737,6 +738,12 @@ _DL_GONE = re.compile(r"Video unavailable|Private video|has been removed|is not 
 
 def _download_retryable(out):
     return bool(_DL_TEMPORARY.search(out)) and not _DL_GONE.search(out)
+
+
+# 3.10.3: YouTube refuses this PC, not this video: it wants a sign-in, or says there were too many requests
+_YT_BLOCK = re.compile(r"confirm you.{1,3}re not a bot|HTTP Error 429", re.I)
+YT_BLOCK_TEXT = "YouTube is blocking this PC for now (it suspects a bot). See Find a video for what to try"
+YT_BLOCK_H = 12
 
 
 def _download_error(out):
@@ -1468,6 +1475,20 @@ class App:
             if job.status == "done":
                 self.learn(p.get("tkind"), p["secs"], job.song)
 
+    def note_youtube(self, what, out):
+        """3.10.3: keeps when YouTube blocked a "search" or "download" (out: what yt-dlp said; None: it worked)."""
+        d = self.state.data
+        if out is not None and _YT_BLOCK.search(out):
+            d["yt_block"] = {"at": int(time.time()), "what": what}
+            return True
+        if out is None and (what == "download" or (d.get("yt_block") or {}).get("what") == what):
+            d.pop("yt_block", None)          # a search that works says nothing about downloads
+        return False
+
+    def youtube_block(self):
+        b = self.state.data.get("yt_block")
+        return b if b and time.time() - b.get("at", 0) < YT_BLOCK_H * 3600 else None
+
     def note_tried(self, name, did):
         """Remembers which repairs ran on this download (see tried())."""
         f, st = self.working / name, self.state.song(name)
@@ -1595,10 +1616,20 @@ class App:
                     st["search"] = json.loads(rp.read_text(encoding="utf-8"))
                     st["search"].setdefault("searched_at", int(time.time()))
                     st.pop("search_error", None)
+                    self.note_youtube("search", None)
                     rp.unlink()
                     job.meta["summary"] = f"{len(st['search'].get('ranked') or [])} results"
                 except (OSError, ValueError, IndexError):
-                    if job.meta.get("batch") and job.status != "stopped":
+                    if job.status != "stopped" and self.note_youtube("search", "".join(job.lines)):
+                        # more searches would only make the block last longer: the rest of the batch stops too
+                        st["search_error"] = {"at": int(time.time()), "why": YT_BLOCK_TEXT}
+                        job.meta["summary"] = YT_BLOCK_TEXT
+                        if job.meta.get("batch"):
+                            for j2 in list(self.jobs.items):
+                                if j2.status == "queued" and j2.meta.get("batch") == job.meta["batch"]:
+                                    self.jobs.stop(j2.id)
+                                    self.batches[job.meta["batch"]]["done"].add(j2.song)
+                    elif job.meta.get("batch") and job.status != "stopped":
                         tries = job.meta.get("tries", 0) + 1
                         last = (job.to_dict()["last"] or "no results file")[:160]
                         if tries < 3:
@@ -2433,6 +2464,10 @@ class App:
                                 "(python -m pip install -U yt-dlp).\n" if _download_retryable("".join(job.lines))
                                 else "This video cannot be downloaded: pick another one.\n"))
             job.meta["summary"] = f"download failed after {tries} attempt(s): {why or 'see the log'}"
+            if self.note_youtube("download", out):
+                job.meta["summary"] = YT_BLOCK_TEXT
+        elif ok:
+            self.note_youtube("download", None)
         ok = (f / "video.mp4").is_file() and not job.meta.get("stopped")
         if ok:
             safe.end(tok)
@@ -2697,6 +2732,7 @@ class App:
         except OSError:
             return queued
         names = {p.name for p in files}
+        self._con_covers(cons, names)
         for n in set(seen) - names:
             seen.pop(n)                                  # moved away: read again if it comes back
         for n in [n for n, r in cons.items() if n not in names
@@ -2738,6 +2774,28 @@ class App:
             self.jobs.add(j)
             queued.append(j.id)
         return queued
+
+    def _con_covers(self, cons, names):
+        """3.10.3: the album covers of songs that were read from a CON before covers were: once each, in the background."""
+        done = self.__dict__.setdefault("_covers_done", set())
+        todo = []
+        for n, rec in list(cons.items()):
+            for s in rec.get("songs") or [] if n in names else []:
+                k = (n, s.get("folder"), tuple(rec.get("sig") or ()))
+                if s.get("folder") and not s.get("error") and k not in done:
+                    done.add(k)
+                    todo.append((self.working / n, self.working / s["folder"], rec.get("sig")))
+
+        def run():
+            for con, folder, sig in todo:
+                try:
+                    with self.song_lock(folder.name):
+                        if cs.con_signature(con) == sig:
+                            cs.add_cover(con, folder)
+                except Exception as e:
+                    print(f"cover of {folder.name}: {e!r}", flush=True)
+        if todo:
+            threading.Thread(target=run, daemon=True).start()
 
     def con_import_done(self, job):
         """After a conimport job: what each song of the CON became (a work folder, or why not)."""
