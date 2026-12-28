@@ -47,18 +47,33 @@ def save_dense(path, key, dense):
     os.replace(tmp, path)
 
 
+DENSE_MAX = 20_000_000                  # samples per envelope: far more than any song (100 per second)
+
+
 def load_dense(path, key):
-    """What save_dense kept for this song and video, or None."""
+    """What save_dense kept for this song and video, or None. Plain arrays only, and their sizes are checked."""
     try:
         with np.load(path, allow_pickle=False) as z:
             info = json.loads(str(z["info"]))
             if info["key"] != key:
                 return None
+            n = int(info["envs"])
+            if n not in (0, 2) or set(z.files) != {"info"} | {f"env{i}" for i in range(n)}:
+                return None
+            envs = tuple(np.array(z[f"env{i}"]) for i in range(n))
+            if any(e.ndim != 1 or e.dtype.kind != "f" or e.size > DENSE_MAX for e in envs):
+                return None
             d = dict(info["dense"])
-            for k in ("points", "trusted", "kept", "second_opinion_levels"):
+            for k in ("points", "trusted", "kept"):
                 if k in d:
-                    d[k] = [tuple(x) if isinstance(x, list) else x for x in d[k]]
-            d["_envs"] = tuple(z[f"env{i}"] for i in range(info["envs"])) or None
+                    if not all(isinstance(x, list) and 2 <= len(x) <= 4 for x in d[k]):
+                        return None
+                    d[k] = [tuple(float(v) for v in x) for x in d[k]]
+            d["second_opinion_levels"] = [float(x) for x in d.get("second_opinion_levels") or []]
+            for k in ("song_len", "video_len", "offset_ms", "confidence", "threshold"):
+                if k in d:
+                    d[k] = float(d[k])
+            d["_envs"] = envs or None
             return d
     except Exception:           # missing, damaged or not ours: it is measured again
         return None

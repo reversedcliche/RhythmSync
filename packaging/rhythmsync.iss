@@ -20,7 +20,8 @@ AppPublisherURL=https://github.com/reversedcliche/RhythmSync
 DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-DisableDirPage=auto
+; no page or line shows a folder: the default one holds the Windows account's name. /DIR=... still works
+DisableDirPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -85,6 +86,12 @@ end;
 function IsUpdate: Boolean;
 begin
   Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+// the line with the file being installed holds the Windows account's name
+procedure InitializeWizard;
+begin
+  WizardForm.FilenameLabel.Visible := False;
 end;
 
 // a running copy is closed first, or its files could not be replaced

@@ -151,6 +151,16 @@ The measuring tool also works by itself:
 
 Found a bug, or want something added? Press **Send feedback** in the menu, or write to [Rhythmsync@protonmail.me](mailto:Rhythmsync@protonmail.me). The button writes an email in your own mail program, so you see everything before you send it. RhythmSync sends nothing by itself.
 
+## Credits
+
+RhythmSync is built on the work of others:
+
+- **In the installer:** [Python](https://www.python.org), [NumPy](https://numpy.org), [SciPy](https://scipy.org), [yt-dlp](https://github.com/yt-dlp/yt-dlp) and its parts, and [Inno Setup](https://jrsoftware.org/isinfo.php).
+- **Installed separately:** [FFmpeg](https://ffmpeg.org) (the [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) build, which includes [Chromaprint](https://acoustid.org/chromaprint)) and [Deno](https://deno.com).
+- **Downloaded for vocal and drum separation:** [Demucs](https://github.com/adefossez/demucs), [Whisper](https://github.com/openai/whisper), [stable-ts](https://github.com/jianfch/stable-ts), [audio-separator](https://github.com/nomadkaraoke/python-audio-separator), the Mel-Band RoFormer Karaoke model by aufr33 and viperx, [PyTorch](https://pytorch.org), and AMD's or NVIDIA's libraries. Some of these have limits on commercial use.
+
+[CREDITS.md](CREDITS.md) lists everything with its licence. The licence texts are in the app, under **Settings > Credits and licences**.
+
 ## More
 
 - [CHANGELOG.md](CHANGELOG.md) lists the changes in each release.

@@ -628,7 +628,7 @@ async function aeDrums(quiet){const n=AE.name;const at0=(AE.draw||{}).at;
  try{await start('anchor-drums',n,()=>api('/api/action',{name:n,action:'anchor-drums'}))}catch(e){return}
  for(let k=0;k<900&&AE.open&&AE.name===n;k++){await new Promise(r=>setTimeout(r,quiet?700:2000));let r;try{r=await api('/api/anchors?name='+enc(n))}catch(e){continue}
   if(r.drum&&r.drum.at&&r.drum.at!==at0){const o_=(AE.draw||{}).items||[];AE.draw=r.drum;aeMergeProps();anPropsArrived('drums',o_,r.drum.items||[]);const b=document.querySelector('#aeOv button[data-act="anchor-drums"]');if(b){b.dataset.label='Propose from drums again';if(!b.disabled)b.textContent='Propose from drums again'}
-   aeLists();aeDraw();const all=aeVAll().filter(x=>x.p.src==='drums');if(!quiet||all.length)toast(r.drum.note?`Drums: ${r.drum.note}`:`${pl(all.length,'anchor')} proposed from the drums, ${all.filter(x=>x.conf&&!x.near).length} confident`);return}
+   aeLists();aeDraw();const all=aeVAll().filter(x=>x.p.src==='drums');if(!quiet||all.length)toast(r.drum.note?`Drums: ${esc(r.drum.note)}`:`${pl(all.length,'anchor')} proposed from the drums, ${all.filter(x=>x.conf&&!x.near).length} confident`);return}
   const j=S.jobs.find(x=>x.song===n&&/Propose anchors from drums/.test(x.label)&&(x.status==='failed'||x.status==='stopped'));if(j&&j.ended&&j.ended*1000>Date.now()-k*2000-5000){if(!quiet)aeVocFail(j);return}}}
 
 // ---- 2.16.1: the proposals follow the anchors: 2 s after the last set / move / delete / keep, the vocal and drum

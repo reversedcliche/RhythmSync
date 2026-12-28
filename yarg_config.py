@@ -5,6 +5,7 @@ YARG_SYNC_CONFIG environment variable. Standard library only: the separation scr
 """
 import json
 import os
+import re
 import sys
 import threading
 from pathlib import Path
@@ -18,6 +19,48 @@ def data_dir():
     if os.name == "nt":
         return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "RhythmSync"
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "rhythmsync"
+
+
+HOME_NAME = "%USERPROFILE%" if os.name == "nt" else "~"      # how the pages show the user's own folder
+
+
+def _home_re():
+    homes = {str(Path.home()), os.environ.get("USERPROFILE") or str(Path.home())}
+    homes = sorted((h.rstrip("\\/") for h in homes if len(h.rstrip("\\/")) > 3), key=len, reverse=True)
+    if not homes:
+        return None
+    sep = r"[\\/]+"
+    return re.compile("(?:" + "|".join(sep.join(re.escape(x) for x in re.split(sep, h)) for h in homes) +
+                      r")(?![\w.-])", re.I if os.name == "nt" else 0)
+
+
+HOME_RE = _home_re()
+
+
+def hide_home(x):
+    """x (text, or lists and dicts of it) with the user's own folder shown as %USERPROFILE%: its real path holds the
+    Windows account's name, which is often the person's own name and ends up in screenshots and videos."""
+    if isinstance(x, str):
+        return HOME_RE.sub(lambda m: HOME_NAME, x) if HOME_RE else x
+    if isinstance(x, dict):
+        return {hide_home(k): hide_home(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [hide_home(v) for v in x]
+    return x
+
+
+def show_home(x):
+    """The other way round, for what a page sends back."""
+    if isinstance(x, str):
+        s = x.lstrip(' "')
+        if s[:len(HOME_NAME)].upper() == HOME_NAME and s[len(HOME_NAME):len(HOME_NAME) + 1] in ("", "\\", "/", '"'):
+            return x[:len(x) - len(s)] + str(Path.home()) + s[len(HOME_NAME):]
+        return x
+    if isinstance(x, dict):
+        return {k: show_home(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [show_home(v) for v in x]
+    return x
 
 
 def path():

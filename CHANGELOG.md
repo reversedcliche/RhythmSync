@@ -2,7 +2,7 @@
 
 The browser page and the sync tool (`yarg_sync.py`) have their own version numbers.
 
-## First release (page 3.10.0, tool 1.27.18)
+## First release (page 3.10.1, tool 1.27.18)
 
 - **Add songs:** choose folders with Browse, drop them on the window, or copy them into the Working folder. They are copied, and they show up by themselves. They can also be synced by themselves.
 - **Step by step:** each song's page shows which step it is at. Charts, numbers and rarer tools are behind an Advanced switch.
@@ -19,4 +19,6 @@ The browser page and the sync tool (`yarg_sync.py`) have their own version numbe
 - **Windows app:** an installer, a Start menu entry and a window of its own. Closing the window stops all work, and a step that is cut off leaves the song as it was.
 - **Updates:** looks for a new version once a day (you can switch that off), and updates itself when you press Update.
 - **Send feedback:** a button in the menu writes an email for bugs, requests and questions. You see everything before you send it.
+- **Privacy:** folders inside your own user folder are shown as `%USERPROFILE%`, so your Windows account name isn't in the window, a screenshot or a video.
+- **Credits and licences:** a page under Settings names the software that RhythmSync uses.
 - **Vocal and drum separation:** suggested anchors and lyrics in the anchor editor. A line that fits nowhere well gets no suggestion. The installer sets it up unless you untick it. It finds your graphics card (NVIDIA or AMD), downloads what fits it in the background and tests it.

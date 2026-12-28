@@ -6,7 +6,7 @@ setup page at the first start. Everything happens inside that folder. Finish
 (trim, remove the video's sound, clean up) is the last step for a song.
 
     python yarg_gui2.py                 (opens http://127.0.0.1:8766)
-    python yarg_gui2.py --no-browser --working "D:\Songs being worked on"
+    python yarg_gui2.py --no-browser --working "D:\RhythmSync\Working"
 
 Every action is a queued job (one at a time) that runs yarg_sync.py, or this
 file's own helper mode (check = verify + delay curve). Listen-queue clips are
@@ -65,7 +65,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.10.0"
+GUI_VERSION = "3.10.1"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -1317,7 +1317,7 @@ class App:
             return self._song_locks.setdefault(name or "", threading.RLock())
 
     def folder(self, name):
-        if not name or "/" in name or "\\" in name or name in (".", ".."):
+        if not name or "/" in name or "\\" in name or ":" in name or name in (".", ".."):
             raise ValueError("bad song name")
         f = self.working / name
         if not mv.is_song(f):
@@ -4719,7 +4719,7 @@ def _local(handler):
 
 
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
-                ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml", ".ico": "image/x-icon"}
+                ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8"}
 
 
 def busy_count():
@@ -4782,7 +4782,7 @@ class Handler(BaseHTTPRequestHandler):
         super().end_headers()
 
     def send_json(self, obj, status=200):
-        data = json.dumps(obj).encode("utf-8")
+        data = json.dumps(cfg.hide_home(obj)).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
@@ -4812,7 +4812,7 @@ class Handler(BaseHTTPRequestHandler):
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
         try:
-            return json.loads(self.rfile.read(n).decode("utf-8")) if n else {}
+            return cfg.show_home(json.loads(self.rfile.read(n).decode("utf-8"))) if n else {}
         except (ValueError, UnicodeDecodeError):
             return {}
 

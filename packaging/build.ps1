@@ -44,6 +44,10 @@ if ($LASTEXITCODE) { throw 'yt-dlp.exe could not be made' }
 if ($LASTEXITCODE) { throw 'yt-dlp.exe does not run' }
 Get-ChildItem "$dist\python", "$dist\app" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
 
+# the credits name everything in the installer, and all licence texts go along
+py -3.13 "$PSScriptRoot\credits.py" bundle $dist
+if ($LASTEXITCODE) { throw 'the credits are not complete' }
+
 & $iscc /Qp "/DAppVersion=$version" "$PSScriptRoot\rhythmsync.iss"
 if ($LASTEXITCODE) { throw 'Inno Setup failed' }
 Get-Item "$dist\RhythmSync-Setup.exe" | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }
