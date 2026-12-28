@@ -7,6 +7,10 @@
 
 **Music video sync for Clone Hero and YARG.**
 
+| [![Watch the overview on YouTube](docs/video-overview.jpg)](https://youtu.be/WnnejPihgFo) | [![Watch the tutorial on YouTube](docs/video-tutorial.jpg)](https://youtu.be/ajcnqGzO0Kc) |
+|:---:|:---:|
+| [▶ **Overview** (41 seconds)](https://youtu.be/WnnejPihgFo) | [▶ **Tutorial** (2 minutes)](https://youtu.be/ajcnqGzO0Kc) |
+
 Lines up background music videos with the songs in your [Clone Hero](https://clonehero.net) or [YARG](https://yarg.in) library. It measures the delay between the video's own sound and the song, writes it to `song.ini`, checks the result across the whole song, and repairs videos that run at another speed or have scenes added or cut.
 
 Everything happens in one folder, the **Working folder**. RhythmSync copies the songs you add into it, you sync them there, and you move them to your game when they are done.
@@ -158,6 +162,7 @@ RhythmSync is built on the work of others:
 - **In the installer:** [Python](https://www.python.org), [NumPy](https://numpy.org), [SciPy](https://scipy.org), [yt-dlp](https://github.com/yt-dlp/yt-dlp) and its parts, and [Inno Setup](https://jrsoftware.org/isinfo.php).
 - **Installed separately:** [FFmpeg](https://ffmpeg.org) (the [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) build, which includes [Chromaprint](https://acoustid.org/chromaprint)) and [Deno](https://deno.com).
 - **Downloaded for vocal and drum separation:** [Demucs](https://github.com/adefossez/demucs), [Whisper](https://github.com/openai/whisper), [stable-ts](https://github.com/jianfch/stable-ts), [audio-separator](https://github.com/nomadkaraoke/python-audio-separator), the Mel-Band RoFormer Karaoke model by aufr33 and viperx, [PyTorch](https://pytorch.org), and AMD's or NVIDIA's libraries. Some of these have limits on commercial use.
+- **Music in the two videos:** "Cool Hard Facts" by Kevin MacLeod ([incompetech.com](https://incompetech.com)), edited. Licensed under [Creative Commons: By Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 [CREDITS.md](CREDITS.md) lists everything with its licence. The licence texts are in the app, under **Settings > Credits and licences**.
 
