@@ -10,7 +10,7 @@ const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),mix=(a,b,k)=>a+(b-a)*k,seg=(t
 const io=x=>{x=clamp(x);return x*x*(3-2*x)},out=x=>1-(1-clamp(x))**3,back=x=>{x=clamp(x);const c=1.9;return 1+(c+1)*(x-1)**3+c*(x-1)**2};
 const mmss=s=>{s=Math.max(0,s);return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')};
 const FB='"IBM Plex Sans",system-ui,sans-serif',FM='"IBM Plex Mono",ui-monospace,monospace';
-const GA={by:{},running:{},el:null,cv:null,g:null,W:600,H:244,sc:null,next:null,raf:0,seen:{},vseen:{},peaks:{},init:false};
+const GA={by:{},running:{},el:null,cv:null,g:null,W:600,H:244,sc:null,next:null,raf:0,seen:{},vseen:{},peaks:{},pjob:{},init:false};
 function on(){return typeof AN==='undefined'?true:!!AN.on}
 const now=()=>performance.now()/1000;
 
@@ -30,11 +30,16 @@ function wave(P,x0,x1,tAt,cy,h,col){if(!P||!P.p)return;const p=P.p,r=P.rate;for(
 function fit(list,maxW,f){g.font=f;for(const s of list)if(g.measureText(s).width<=maxW)return s;return list[list.length-1]}
 function lane(y,h,label){g.fillStyle=C.lane;g.fillRect(0,y,W,h);if(label)txt(label,8,y+14,'#c9d1dc','11px '+FB)}
 
-// ---- peaks: fetched once per song and file (the server caches them; it builds them in the background)
-function peaks(name,src){const k=name+'|'+src;const P=GA.peaks[k];if(P&&P.ready)return P;if(P&&P.busy)return null;
- GA.peaks[k]={busy:true};const ask=n=>api('/api/peaks?name='+enc(name)+'&src='+src).then(r=>{if(r.ready){GA.peaks[k]=r.none?{ready:true,p:null}:Object.assign(r,{ready:true});if(GA.sc&&GA.sc.song===name)paint()}
-  else if(n<90)setTimeout(()=>ask(n+1),1000);else GA.peaks[k]=null}).catch(()=>{GA.peaks[k]=null});ask(0);return null}
-function warm(name){peaks(name,'song');peaks(name,'video')}
+// ---- peaks: kept per song and file (the server caches them; it builds them in the background). Each
+// new job asks again: the video may have been downloaded or changed since. Within a job the one from before the repair
+// stays, because that is what the repair scene shows; it is asked for again only when there was no file yet. r.key names the file that the answer is about
+function askPeaks(name,src){const k=name+'|'+src,P=GA.peaks[k]||(GA.peaks[k]={}),q=P.q=(P.q||0)+1;P.busy=true;
+ const ask=n=>api('/api/peaks?name='+enc(name)+'&src='+src).then(r=>{if(P.q!==q)return;
+  if(r.ready){Object.assign(P,{p:null},r,{key:r.key||null,busy:false});if(GA.sc&&GA.sc.song===name)paint();return}
+  if(P.key!==r.key)P.ready=false;if(n<90)setTimeout(()=>{if(P.q===q)ask(n+1)},1000);else GA.peaks[k]=null}).catch(()=>{if(P.q===q)GA.peaks[k]=null});ask(0)}
+function peaks(name,src){const P=GA.peaks[name+'|'+src];if(P&&P.ready)return P;if(!P||!P.busy)askPeaks(name,src);return null}
+function warm(name){for(const src of['song','video']){const P=GA.peaks[name+'|'+src];if(P&&P.ready&&!P.p&&!P.busy)askPeaks(name,src);else peaks(name,src)}}
+function renew(name){for(const src of['song','video'])if(GA.peaks[name+'|'+src])askPeaks(name,src)}
 
 // ---- the stage: one canvas, in the open song panel (or the anchor editor for Repair with anchors)
 function stage(){if(GA.el)return GA.el;const d=document.createElement('div');d.className='gastage';d.title='Click to skip to the end';
@@ -47,7 +52,7 @@ function mount(){const s=GA.sc;if(!s)return false;const el=stage();
  el.classList.remove('gafloat');const p=document.getElementById('panel');if(!p||S.view!=='work'||S.sel!==s.song){if(el.parentNode)el.remove();return false}
  const ph=p.querySelector('.stepbar')||p.querySelector('.ph');if(!ph)return false;if(el.previousSibling!==ph)ph.after(el);return true}
 function hide(){GA.sc=null;GA.next=null;if(GA.el&&GA.el.parentNode)GA.el.remove();if(GA.raf){cancelAnimationFrame(GA.raf);GA.raf=0}}
-function begin(kind,song,d,extra){const sc=Object.assign({kind,song,d,t0:on()?now():now()-999},extra||{});GA.by[song]=sc;
+function begin(kind,song,d,extra){const sc=Object.assign({kind,song,d,t0:on()?now():now()-999},extra||{});GA.by[song]=sc;if(kind==='sync'||(sc.job&&GA.pjob[song]!==sc.job))renew(song);if(sc.job)GA.pjob[song]=sc.job;
  if(extra&&extra.away){sc.t0=now()-999;if(!(GA.sc&&GA.sc.song===song))return}
  if(GA.sc&&GA.sc.song===song&&GA.sc.t0!=null&&now()-GA.sc.t0<GA.sc.dur&&GA.sc.kind!==kind){GA.next=sc;return}GA.sc=sc;warm(song);paint()}
 function paint(){if(!GA.sc)return;if(!on()&&GA.sc.t0!=null&&now()-GA.sc.t0<99)GA.sc.t0=now()-999;if(!mount())return;if(!GA.raf)GA.raf=requestAnimationFrame(frame)}

@@ -65,7 +65,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.10.1"
+GUI_VERSION = "3.10.2"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -941,10 +941,11 @@ def peaks_for(folder, video=False):
     src = _peak_src(folder, video)
     if src is None:
         return {"ready": True, "none": True}
-    out = HERE / "tmp" / "peaks" / (_peak_key(src) + ".json")
+    key = _peak_key(src)
+    out = HERE / "tmp" / "peaks" / (key + ".json")
     if out.is_file():
         try:
-            return dict(json.loads(out.read_text(encoding="utf-8")), ready=True)
+            return dict(json.loads(out.read_text(encoding="utf-8")), ready=True, key=key)
         except (OSError, ValueError):
             pass
     with _peak_lock:
@@ -960,7 +961,7 @@ def peaks_for(folder, video=False):
             t = threading.Thread(target=run, daemon=True)
             _peak_jobs[str(out)] = t
             t.start()
-    return {"ready": False}
+    return {"ready": False, "key": key}
 
 
 def cover_thumb(folder):

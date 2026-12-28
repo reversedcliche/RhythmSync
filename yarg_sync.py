@@ -65,6 +65,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -112,7 +113,7 @@ BLANK_DB = -60
 MIN_CONFIDENCE = 8
 MIN_CONFIDENCE_VOCALS = 5
 
-__version__ = "1.27.18"
+__version__ = "1.27.19"
 INI_KEY = "video_start_time"
 CACHE_NAME = ".yarg_sync.json"
 REVIEWED_MARKER = "reviewed.txt"
@@ -5627,6 +5628,41 @@ def _folder_background(folder):
     return None
 
 
+def _folder_album_picture(folder):
+    """The song's own album cover (album.png/.jpg/.jpeg), or None."""
+    for name in ("album.png", "album.jpg", "album.jpeg"):
+        p = Path(folder) / name
+        if p.is_file() and min(_image_size(p) or (0, 0)) > 0:      # a damaged file reads as 0 x 0
+            return p
+    return None
+
+
+_EDITION = re.compile(r"(?i)\b(deluxe|remaster(ed)?|edition|version|expanded|anniversary|bonus|explicit|reissue|mono|stereo)\b")
+
+
+def _same_album(candidates, artist, album):
+    """The first iTunes album that has both the artist and the album of
+    song.ini, or None. Case, accents and punctuation don't count. An
+    exact name wins; a named edition of the album is the second choice."""
+    def norm(x):
+        x = unicodedata.normalize("NFKD", (x or "").casefold()).replace("&", " and ")
+        x = " ".join(re.findall(r"\w+", "".join(c for c in x if not unicodedata.combining(c)).replace("'", "").replace("\u2019", "")))
+        return x[4:] if x.startswith("the ") else x
+    a, b = norm(artist), norm(album)
+    if not a or not b:
+        return None
+    mine = [c for c in candidates if norm(c.get("artistName")) == a]
+    names = [re.sub(r"(?i)\s+-\s+(single|ep)$", "", c.get("collectionName") or "") for c in mine]
+    for c, n in zip(mine, names):
+        if norm(n) == b:
+            return c
+    for c, n in zip(mine, names):
+        m = re.match(r"(.+?)\s*[(\[](.+)[)\]]$", n)
+        if m and norm(m[1]) == b and _EDITION.search(m[2]):
+            return c
+    return None
+
+
 def _image_size(path):
     """(width, height) of an image file via ffprobe, or None when it
     cannot be read. Used to tell a square album cover (which the
@@ -5664,10 +5700,10 @@ def _pad_wallpaper(cover, size, out):
 
 def _resolve_pad_cover(args, folder):
     """Cover image for pad-cover mode, or None. Precedence:
-    --pad-image, then the folder's background image, then an
-    iTunes fetch by ini artist/album (the default since 1.16.0:
-    a repair that pads fetches the cover when there is no
-    background image). A fetched cover is a temp file the caller
+    --pad-image, then the folder's background image, then the
+    song's own album picture, then an iTunes fetch by ini
+    artist/album, only when both match (another artist's cover is
+    worse than a freeze). A fetched cover is a temp file the caller
     deletes after the assembly; the other two are files the user
     already has, left in place."""
     if getattr(args, "pad_image", None):
@@ -5678,15 +5714,18 @@ def _resolve_pad_cover(args, folder):
     bg = _folder_background(folder)
     if bg is not None:
         return bg
+    own = _folder_album_picture(folder)
+    if own is not None:
+        return own
     artist, _title = read_ini_meta(folder / "song.ini")
     album = read_ini_album(folder / "song.ini")
-    if not album:
-        print("  No album line in song.ini, so the cover cannot be fetched from iTunes.")
+    if not album or not artist:
+        print("  No artist or album line in song.ini, so the cover cannot be fetched from iTunes.")
         return None
-    candidates = _album_candidates(artist, album, "us", limit=8)
-    if not candidates:
+    best = _same_album(_album_candidates(artist, album, "us", limit=200), artist, album)
+    if best is None:
+        print(f"  iTunes has no album '{album}' by {artist}, so no cover is used.")
         return None
-    best = _album_sort_best_first(candidates, album)[0]
     artwork_url = best.get("artworkUrl100")
     if not artwork_url:
         print(f"  iTunes has no cover URL for '{best.get('collectionName')}'.")

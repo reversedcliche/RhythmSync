@@ -114,7 +114,7 @@ The tool works without any of these. Buttons that need a missing extra are hidde
 
 - **Deno:** helps yt-dlp find every YouTube format. Install it under **Settings > Programs**.
 - **Audacity:** opens the song and video sound side by side. Found by itself, or set under Settings.
-- **Vocal and drum separation:** lets the anchor editor suggest anchors and show lyrics. The installer sets it up unless you untick the box; you can also set it up, stop it or remove it under **Settings**. RhythmSync finds your graphics card, downloads what fits it in the background, and tests it before using it. You can use RhythmSync meanwhile. If you close it, the download goes on the next time. Uninstalling RhythmSync removes these downloads too.
+- **Vocal and drum separation:** lets the anchor editor suggest anchors and show lyrics. The installer sets it up unless you untick the box; you can also set it up, stop it or remove it under **Settings**. RhythmSync finds your graphics card, downloads what fits it in the background, and tests it before using it. You can use RhythmSync meanwhile. If you close it, the download goes on the next time. Uninstalling RhythmSync removes these downloads too, except the Demucs model (under 100 MB), which stays in `.cache\huggingface` in your user folder. Other programs may use that folder too.
 
   | Graphics card | Does the work | Download | Disk |
   |---|---|---|---|

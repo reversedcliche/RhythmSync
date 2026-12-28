@@ -379,7 +379,10 @@ DEVICE_NAMES = re.compile(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?$")
 def plain_name(s):
     """True when s, from a CON or a marker file, is safe as a file name inside one folder: no path, no drive, no
     Windows device name."""
-    return isinstance(s, str) and 0 < len(s) <= 200 and safe_name(s, 200) == s and not DEVICE_NAMES.match(s)
+    if not isinstance(s, str) or not s.strip():
+        return False
+    t = s.lstrip(" ")                   # Windows allows spaces at the start, and some CONs have them
+    return len(s) <= 200 and safe_name(t, 200) == t and not DEVICE_NAMES.match(t)
 
 
 def find_work_folder(working, con_name, short):
