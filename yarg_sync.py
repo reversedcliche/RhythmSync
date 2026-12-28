@@ -113,7 +113,7 @@ BLANK_DB = -60
 MIN_CONFIDENCE = 8
 MIN_CONFIDENCE_VOCALS = 5
 
-__version__ = "1.27.19"
+__version__ = "1.27.20"
 INI_KEY = "video_start_time"
 CACHE_NAME = ".yarg_sync.json"
 REVIEWED_MARKER = "reviewed.txt"
@@ -7637,6 +7637,53 @@ def load_search_cache(folder, query):
     return (ranked, data.get("searched_at")) if ranked else (None, None)
 
 
+TIE_LOOKUPS = 4
+
+
+def fill_tie_heights(ranked, artist, song_len, title):
+    """The search listing has no resolution, so results that tie keep
+    YouTube's order and a low-resolution copy can come first. When the
+    best results tie, their resolution is read from their own pages
+    (at most TIE_LOOKUPS) and the list is ranked again. It stops at
+    the first sign that YouTube blocks this PC; then, and when nothing
+    could be read, the list stays as it was."""
+    import threading
+    if not ranked or ranked[0]["tier"] > 4:
+        return ranked
+    tie = [e for e in ranked if (e["tier"], e["score"]) == (ranked[0]["tier"], ranked[0]["score"])
+           and e.get("id") and e.get("height") is None][:TIE_LOOKUPS]
+    if len(tie) < 2:
+        return ranked
+    p = subprocess.Popen(["yt-dlp", "--skip-download", "--no-playlist", "--no-warnings", "--ignore-errors",
+                          "--print", "%(id)s %(height)s"] + [e["clean_url"] for e in tie],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                         encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    late = threading.Timer(60, p.kill)
+    late.start()
+    got, blocked = {}, False
+    try:
+        for line in p.stdout:
+            if re.search(r"confirm you.{1,3}re not a bot|HTTP Error 429", line, re.I):
+                blocked = True
+                p.kill()
+                break
+            a = line.split()
+            if len(a) == 2 and a[1].isdigit():
+                got[a[0]] = int(a[1])
+    finally:
+        late.cancel()
+        p.stdout.close()
+        p.wait()
+    if blocked:
+        print("Note: YouTube refused the resolution look-up, so the results keep YouTube's order.")
+        return ranked
+    if not got:
+        return ranked
+    print(f"Looked up the resolution of {len(got)} results that tie.")
+    return rank_candidates([dict(e, height=got.get(e.get("id"), e.get("height"))) for e in ranked],
+                           artist, song_len, title)
+
+
 def yt_dlp_search_entries(query, limit):
     """Run a yt-dlp ytsearch with --dump-json and return the raw
     entries. Only the search listing is read (--flat-playlist), not
@@ -8432,6 +8479,8 @@ def cmd_search(args):
             print(f"Song length: {song_len:.1f} s (used for duration ranking)")
         entries = yt_dlp_search_entries(query, args.limit)
         ranked = rank_candidates(entries, artist, song_len, title)
+        if getattr(args, "tie_heights", False):
+            ranked = fill_tie_heights(ranked, artist, song_len, title)
         save_search_cache(folder, query, artist, title, song_len, ranked)
     if not ranked:
         print("No suitable candidates found. Nothing downloaded.")
@@ -9609,6 +9658,7 @@ def main():
     p.add_argument("--download-url", help="download this YouTube URL directly, with no search at all")
     p.add_argument("--fresh", action="store_true", help="ignore the cached search and search again")
     p.add_argument("--report", help="write the ranked search results as JSON to this path (used by the GUI results table)")
+    p.add_argument("--tie-heights", action="store_true", help="when the best results tie, look up their resolution (opens up to 4 video pages)")
     p.add_argument("--force", action="store_true", help="overwrite an existing video.mp4 on download")
     p.set_defaults(fn=cmd_search)
     p = sub.add_parser("bulk-video-search", help="walk a library and search for folders with no video, with per-folder approval")

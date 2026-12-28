@@ -12,8 +12,8 @@ What this module does, all read-only on the CON:
     notes.mid, and the audio from the .mogg split into stems (song, vocals, drums, bass, guitar, keys, crowd) using
     the dta's track, pan and volume lists. Only plain moggs (version 0x0A) are read; anything else is reported as
     encrypted and left alone (no decryption, no keys).
-  * the album cover (<short>_keep.png_xbox, a small texture) as album.png in the work folder, for the song list and for
-    repairs that need a still picture.
+  * the album cover (<short>_keep.png_xbox, a small texture) as .con_album.png in the work folder, for the song list
+    only: it is small, so repairs don't use it.
   * "bake" the video for the CON: the synced video with its delay built in (start time zero), padded so YARG
     does not loop it, no audio track.
 
@@ -335,7 +335,7 @@ def describe(path):
 
 # ------------------------------------------------------------------------------------------------ album cover
 ART_MAX = 2048                      # pixels a side; Rock Band covers are 256 or 512
-ART_FILES = ("album.png", "album.jpg", "album.jpeg")
+COVER = ".con_album.png"             # not album.png: that is the song's own picture, which repairs use
 
 
 def cover_png(data):
@@ -373,31 +373,39 @@ def cover_png(data):
 
 
 def save_cover(package, song, folder):
-    """Writes the song's cover from the open CON to folder/album.png. Returns its sha256, or "" when there is none.
+    """Writes the song's cover from the open CON to folder/.con_album.png. Returns its sha256, or "" when there is none.
     A cover never stops a song from being read."""
     try:
         png = cover_png(package.read(song["art"], limit=32 + ART_MAX * ART_MAX)) if song.get("art") else None
         if png is None:
             return ""
-        (Path(folder) / "album.png").write_bytes(png)
+        (Path(folder) / COVER).write_bytes(png)
         return hashlib.sha256(png).hexdigest()
     except Exception:
         return ""
 
 
+def move_cover(folder):
+    """3.10.3 to 3.10.5 kept the cover as album.png, so repairs used it. Exactly that picture gets the new name; any
+    other album.png is the user's and stays."""
+    m, old = read_marker(folder) or {}, Path(folder) / "album.png"
+    if m.get("art") and old.is_file() and file_sha256(old) == m["art"]:
+        os.replace(old, Path(folder) / COVER)
+
+
 def add_cover(con_path, folder):
     """For a song that was read before covers were (its marker has no "art"): adds the cover, once."""
+    move_cover(folder)
     m = read_marker(folder)
     if not m or "art" in m:
         return False
     folder = Path(folder)
     art = ""
-    if not any((folder / n).exists() for n in ART_FILES):
-        for song in describe(con_path):
-            if song["short"] == m["short"]:
-                with Stfs(con_path) as s:
-                    art = save_cover(s, song, folder)
-                break
+    for song in describe(con_path):
+        if song["short"] == m["short"]:
+            with Stfs(con_path) as s:
+                art = save_cover(s, song, folder)
+            break
     tmp = folder / (MARKER + ".tmp")
     tmp.write_text(json.dumps(dict(m, art=art), indent=1), encoding="utf-8")
     os.replace(tmp, folder / MARKER)
@@ -847,7 +855,7 @@ def _venc_for(video):
         return ["-c:v", "libx264", "-crf", "18", "-preset", "medium"]
 
 
-GENERATED = ("song.ini", "notes.mid", "album.png", MARKER)       # + the stems: what reading a CON writes into a work folder
+GENERATED = ("song.ini", "notes.mid", COVER, MARKER)       # + the stems: what reading a CON writes into a work folder
 
 
 def extract_all(con, working, ffmpeg=None, log=print):
@@ -889,9 +897,8 @@ def extract_all(con, working, ffmpeg=None, log=print):
                     os.replace(tmp, working / name)
                 else:
                     dest = working / name
-                    have = [dest / n for n in ART_FILES if (dest / n).is_file()]
-                    if have and [file_sha256(p) for p in have] != [(read_marker(dest) or {}).get("art")]:
-                        (tmp / "album.png").unlink(missing_ok=True)       # a picture you put there yourself stays
+                    move_cover(dest)
+                    (dest / COVER).unlink(missing_ok=True)                # the replaced CON may have no cover
                     for f in os.listdir(tmp):
                         os.replace(tmp / f, dest / f)
                     tmp.rmdir()

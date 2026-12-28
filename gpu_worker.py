@@ -6,7 +6,7 @@ drums, background lyrics) send it one job per connection instead of starting a n
 graphics card set-up and the Demucs model are loaded once (about 7 s saved per job). Output is streamed back line by
 line; the last line is "\\x00RC <exit code>".
 
-  127.0.0.1:8791, one job at a time. {"cmd": "run", "script": "vocal_propose" | "anchor_extras", "argv": [...]}
+  127.0.0.1:8810, one job at a time. {"cmd": "run", "script": "vocal_propose" | "anchor_extras", "argv": [...]}
   {"cmd": "ping"} -> "\\x00RC 0"; {"cmd": "quit"} ends it. It also quits after IDLE_S without work (frees the graphics
   memory). Nothing here is reachable from outside this PC (localhost only).
 """
@@ -21,7 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-PORT = 8791
+PORT = 8810
 IDLE_S = 600
 
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")

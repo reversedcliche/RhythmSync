@@ -65,7 +65,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.10.5"
+GUI_VERSION = "3.10.6"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -515,7 +515,7 @@ def song_info(app, name, full=False):
         "fp": app.current_fp(name) if has_video else None,
         "fp_strip": app.current_fp_strip(name) if has_video else None,
         "leftovers": [n for n in st.get("undo_leftovers", []) if (folder / n).exists()],
-        "cover": any((folder / c).is_file() for c in ("album.png", "album.jpg", "album.jpeg")),   # 3.0.0: list covers
+        "cover": any((folder / c).is_file() for c in ("album.png", "album.jpg", "album.jpeg", cs.COVER)),   # 3.0.0: list covers
         "con": app.con_of(name, folder, st),          # None for a normal song folder
     }
     if chk:
@@ -985,7 +985,7 @@ def peaks_for(folder, video=False):
 
 def cover_thumb(folder):
     folder = Path(folder)
-    src = next((folder / n for n in ("album.png", "album.jpg", "album.jpeg") if (folder / n).is_file()), None)
+    src = next((folder / n for n in ("album.png", "album.jpg", "album.jpeg", cs.COVER) if (folder / n).is_file()), None)
     if src is None:
         return None
     out = HERE / "tmp" / "thumbs" / (_peak_key(src) + ".jpg")
@@ -1494,6 +1494,7 @@ class App:
         d = self.state.data
         if out is not None and _YT_BLOCK.search(out):
             d["yt_block"] = {"at": int(time.time()), "what": what}
+            d["yt_blocked_at"] = d["yt_block"]["at"]
             return True
         if out is None and (what == "download" or (d.get("yt_block") or {}).get("what") == what):
             d.pop("yt_block", None)          # a search that works says nothing about downloads
@@ -1631,6 +1632,8 @@ class App:
                     st["search"].setdefault("searched_at", int(time.time()))
                     st.pop("search_error", None)
                     self.note_youtube("search", None)
+                    if any("refused the resolution look-up" in ln for ln in job.lines):
+                        self.state.data["yt_blocked_at"] = int(time.time())
                     rp.unlink()
                     job.meta["summary"] = f"{len(st['search'].get('ranked') or [])} results"
                 except (OSError, ValueError, IndexError):
@@ -2465,6 +2468,8 @@ class App:
                 break
             out = "".join(job.lines[n0:])
             why = _download_error(out)
+            if self.note_youtube("download", out):       # 3.10.6: trying again makes the block last longer
+                break
             if not _download_retryable(out) or tries > len(DL_RETRY_WAITS):
                 break
             wait = DL_RETRY_WAITS[tries - 1]
@@ -2478,7 +2483,7 @@ class App:
                                 "(python -m pip install -U yt-dlp).\n" if _download_retryable("".join(job.lines))
                                 else "This video cannot be downloaded: pick another one.\n"))
             job.meta["summary"] = f"download failed after {tries} attempt(s): {why or 'see the log'}"
-            if self.note_youtube("download", out):
+            if _YT_BLOCK.search(out):
                 job.meta["summary"] = YT_BLOCK_TEXT
         elif ok:
             self.note_youtube("download", None)
@@ -4198,7 +4203,7 @@ def _plan_view(folder, src):
 
 
 GPU_WORKER = HERE / "gpu_worker.py"
-GPU_PORT = 8791
+GPU_PORT = 8810          # as in gpu_worker.py
 
 
 def _gpu_worker_connect(py, env):
@@ -5499,8 +5504,10 @@ class Handler(BaseHTTPRequestHandler):
             tmp = HERE / "tmp"
             tmp.mkdir(exist_ok=True)
             rp = tmp / f"search_{int(time.time() * 1000)}.json"
-            j = app.queue_tool(name, "video-search", ["--limit", "8", "--fresh", "--report", str(rp)],
-                               "Search for videos", act, "search")
+            # 3.10.6: the best results' resolution is looked up when they tie, but not soon after YouTube blocked this PC
+            calm = time.time() - (app.state.data.get("yt_blocked_at") or 0) > YT_BLOCK_H * 3600
+            j = app.queue_tool(name, "video-search", ["--limit", "8", "--fresh", "--report", str(rp)]
+                               + (["--tie-heights"] if calm else []), "Search for videos", act, "search")
         else:
             raise ValueError(f"unknown action {act}")
         return {"queued": [j.id]}
