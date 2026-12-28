@@ -65,7 +65,7 @@ try:
     from app_name import APP_NAME           # 2.24.0: the visible name, in one place
 except ImportError:
     APP_NAME = "RhythmSync"
-GUI_VERSION = "3.10.6"
+GUI_VERSION = "3.10.7"
 BUILD = f"{APP_NAME} GUI {GUI_VERSION} (tool {_tool_version()})"
 STATE_NAME = ".yarg_gui_state.json"
 RESULT_TAG = "RESULT_JSON: "
@@ -713,12 +713,24 @@ class Job:
         self.kind, self.song, self.label, self.argv = kind, song, label, argv or []
         self.meta = meta or {}
         self.status = "queued"          # queued | running | done | failed | stopped
+        self.settling = False           # 3.10.7: from its start until job_finished is through
         self.lines = []
         self.proc = None
         self.result = None
         self.queued_at = time.time()
         self.started = self.ended = None
         self.plan = None                # list of {title, tkind, status, est, secs, result}
+
+    def busy(self):
+        """Running, or done with work left to do on its result: the next job can't start yet."""
+        return self.status == "running" or self.settling
+
+    def to_page(self, log=False):
+        """What the page gets: a job that isn't through yet is still running."""
+        d = self.to_dict(log)
+        if self.settling and self.status != "running":
+            d.update(status="running", ended=None, last=self.meta.get("waiting") or "Finishing up")
+        return d
 
     def to_dict(self, log=False):
         last = ""
@@ -1124,7 +1136,7 @@ class Jobs:
     def hold(self, on):
         """Stops new jobs from starting. False when one is running or waiting: then nothing changes."""
         with self.cv:
-            if on and any(j.status in ("queued", "running") for j in self.items):
+            if on and any(j.status == "queued" or j.busy() for j in self.items):
                 return False
             self.held = on
             self.cv.notify()
@@ -1137,7 +1149,7 @@ class Jobs:
             for j in self.items:
                 if j.status == "queued":
                     j.status, j.ended = "stopped", time.time()
-            run = [j.id for j in self.items if j.status == "running"]
+            run = [j.id for j in self.items if j.busy()]
         for i in run:
             self.stop(i)
 
@@ -1184,7 +1196,7 @@ class Jobs:
     def summary(self):
         """What runs now, what is next and how a batch is doing."""
         with self.lock:
-            run = next((j for j in self.items if j.status == "running"), None)
+            run = next((j for j in self.items if j.busy()), None)
             order = self.order()
             batches = {}
             for j in self.items:
@@ -1216,7 +1228,7 @@ class Jobs:
                         j.status = "stopped"
                         j.ended = time.time()
                         self._renumber()
-                    elif j.status == "running":
+                    elif j.busy():
                         j.meta["stopped"] = True
                         if j.proc:
                             _kill_tree(j.proc)
@@ -1229,7 +1241,7 @@ class Jobs:
 
     def snapshot(self):
         with self.lock:
-            return [j.to_dict() for j in self.items]
+            return [j.to_page() for j in self.items]
 
     def active_for(self, song):
         with self.lock:
@@ -1243,6 +1255,7 @@ class Jobs:
                     job = order[0] if order and not self.held else None
                     if job:
                         job.status = "running"
+                        job.settling = True
                         job.started = time.time()
                         self._renumber()
                         break
@@ -1256,14 +1269,17 @@ class Jobs:
                     self.app.run_job(job)
                 finally:
                     lk.release()
-            except Exception as e:
+            except BaseException as e:               # also SystemExit: it would end this thread, and the queue with it
                 job.lines.append(f"\nGUI error: {e!r}\n")
+                print(f"{job.label} ({job.song}): {e!r}", flush=True)
                 job.status = "failed"
             job.ended = time.time()
             try:
                 self.app.job_finished(job)
-            except Exception as e:
+            except BaseException as e:
                 job.lines.append(f"\nGUI error after the job: {e!r}\n")
+                print(f"after {job.label} ({job.song}): {e!r}", flush=True)
+            job.settling = False
 
 
 # ------------------------------------------------------------------ app
@@ -1452,7 +1468,7 @@ class App:
         self.clips.close()
         self.adder.stop = True
         end = time.time() + wait
-        while time.time() < end and (any(j.status == "running" for j in list(self.jobs.items)) or self.clips.current
+        while time.time() < end and (any(j.busy() for j in list(self.jobs.items)) or self.clips.current
                                      or self.bg.current or self.adder.now):
             time.sleep(0.1)
         self.state.save()
@@ -1652,17 +1668,20 @@ class App:
                         if tries < 3:
                             # YouTube may be rate-limiting: wait, then try this song again at the
                             # back of the batch (a polite backoff), at most 3 times
-                            time.sleep(15 * tries)
-                            j2 = self.queue_tool(name, "video-search", args, "Search for videos", "search",
-                                                 "search", {"batch": job.meta["batch"], "tries": tries})
-                            job.meta["summary"] = f"search failed ({last}); retrying (try {tries + 1} of 3)"
-                            if j2 is job:
-                                pass
+                            job.meta["waiting"] = f"The search failed. Waiting {15 * tries} s before the next one"
+                            self._wait_or_stop(job, 15 * tries)
+                            if job.meta.get("stopped"):
+                                st["search_error"] = {"at": int(time.time()), "why": last}
+                                job.meta["summary"] = f"search failed ({last}); stopped"
+                            else:
+                                self.queue_tool(name, "video-search", args, "Search for videos", "search",
+                                                "search", {"batch": job.meta["batch"], "tries": tries})
+                                job.meta["summary"] = f"search failed ({last}); retrying (try {tries + 1} of 3)"
                         else:
                             st["search_error"] = {"at": int(time.time()), "why": last}
                             job.meta["summary"] = f"search failed 3 times: {last}"
                 if job.meta.get("batch"):
-                    time.sleep(2.0)          # a small pause between searches, so YouTube is not hammered
+                    self._wait_or_stop(job, 2.0)     # a small pause between searches, so YouTube is not hammered
             if cmd == "preview" and job.meta.get("timed_out"):
                 job.meta["summary"] = "preview timed out (stopped; the queue carried on)"
             if cmd == "preview" and job.status == "done":
@@ -2506,12 +2525,16 @@ class App:
             job.meta["summary"] = "downloaded; syncing"
             if not job.meta.get("stopped"):
                 vt = cfg.video_type()
+                job.meta["waiting"] = "Downloaded. Converting the video if it isn't your video type"
                 rc2, r2 = run_sub(job, [ME, "--helper", "hevc", str(f), vt, "auto"])
                 if (r2 or {}).get("changed"):
                     job.meta["summary"] = f"downloaded, {cfg.VIDEO_TYPES[vt]} ({r2.get('pct')} % of the size); syncing"
                 elif (r2 or {}).get("why") and not r2["why"].startswith("already"):
                     job.meta["summary"] = f"downloaded (kept as it is: {r2['why']}); syncing"
-            self.queue_sync(name)
+            if job.meta.get("stopped"):              # Stop while it was converting: the download stays
+                job.meta["summary"] = "downloaded; stopped before Sync"
+            else:
+                self.queue_sync(name)
 
     def park_video(self, name):
         f = self.folder(name)
@@ -4803,7 +4826,7 @@ STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=
 def busy_count():
     """Work that must not be cut off: jobs, songs being added, programs being installed."""
     app = Handler.app
-    return (sum(j.status in ("queued", "running") for j in list(app.jobs.items)) if app else 0) + \
+    return (sum(j.status == "queued" or j.busy() for j in list(app.jobs.items)) if app else 0) + \
         gui2_setup.installing() + bool(app and app.adder.now)
 
 
@@ -4975,7 +4998,7 @@ class Handler(BaseHTTPRequestHandler):
                                 "upd": self.updater.status(), "sepset": self.sepset.status()})
             elif u.path == "/api/job":
                 j = app.jobs.get(int(q.get("id", 0)))
-                self.send_json(j.to_dict(log=True) if j else {"error": "job not found"}, 200 if j else 404)
+                self.send_json(j.to_page(log=True) if j else {"error": "job not found"}, 200 if j else 404)
             elif u.path == "/api/song-log":
                 js = [j for j in app.jobs.items if j.song == q.get("name")]
                 self.send_json({"log": "".join(js[-1].lines[-400:]) if js else ""})
